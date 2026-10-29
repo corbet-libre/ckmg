@@ -16,7 +16,8 @@ fn fixture() -> (PrfOutput, Metadata, Material) {
         epoch: 3,
         revision: 7,
         root,
-        identity: Some(root),
+        // M1: the identity is independent of the epoch root.
+        identity: material.identity.as_ref().map(vld0::public_key),
         devices: vec![vld0::public_key(&material.device)],
         delegates: Vec::new(),
         signature: empty_signature(),

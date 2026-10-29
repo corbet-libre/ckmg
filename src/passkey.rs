@@ -17,6 +17,9 @@ const LOCATION_INFO: &[u8] = b"ckmg.vault-location.v1\0";
 const IDENTITY_INFO: &[u8] = b"ckmg.identity-root.v1\0";
 const HOLDER_INFO: &[u8] = b"ckmg.passport-holder-seed.v1\0";
 const HOLDER_SEAL_INFO: &[u8] = b"ckmg.wallet-holder-seal.v1\0";
+// Class R (K1 H3): the holder sealing key of each epoch comes from that epoch's root, so a
+// device removed by a rotation cannot open holder state sealed after it.
+const HOLDER_EPOCH_SEAL_INFO: &[u8] = b"ckmg.wallet-holder-seal.epoch.v2\0";
 const BALANCE_SEED_INFO: &[u8] = b"ckmg.wallet-balance-seed.v1\0";
 const BALANCE_SEAL_INFO: &[u8] = b"ckmg.wallet-balance-seal.v1\0";
 const DEVICE_INFO: &[u8] = b"ckmg.device-lineage-seed.v1\0";
@@ -39,6 +42,15 @@ impl PrfOutput {
 
 /// Stable identity custody for a separately selected wallet domain. Never send this
 /// capability or its public identity key to community services as a member ID.
+///
+/// The wallet identity key signs nothing (K1 S4: `prove_possession` had no product
+/// caller and is removed):
+///
+/// ```compile_fail
+/// fn gone(roots: &ckmg::passkey::IdentityRoots) {
+///     let _ = roots.prove_possession(b"challenge");
+/// }
+/// ```
 /// The holder seed stays private. Wallet consumes a separately borrowed seed
 /// capability; Keys owns no Wallet engine, session, or installed passport.
 pub struct IdentityRoots {
@@ -47,18 +59,38 @@ pub struct IdentityRoots {
     // Reserved for the upstream holder engine, never exposed as bytes or an RNG.
     passport_holder_seed: Secret,
     holder_sealing_key: Secret,
+    // Opening only, newest first: the history epochs' keys, then the legacy identity key.
+    holder_opening_keys: Vec<Secret>,
     balance_seed: Secret,
     balance_sealing_key: Secret,
 }
 
 impl IdentityRoots {
+    /// `identity` is only a KDF input for the stable (class S) secrets; the class R
+    /// holder sealing key comes from the current epoch `root`, and `history` (the
+    /// predecessor epoch roots) together with the legacy identity key only opens.
     pub(crate) fn retained(
         domain: &str,
         device: crate::PublicKey,
         common: &Secret,
+        root: &Secret,
+        history: &[(u64, Secret)],
     ) -> Result<Self, Error> {
         let _ = device;
-        identity_roots(&PrfOutput(common.clone()), domain)
+        let mut roots = identity_roots(&PrfOutput(common.clone()), domain)?;
+        let legacy = std::mem::replace(
+            &mut roots.holder_sealing_key,
+            expand(&PrfOutput(root.clone()), HOLDER_EPOCH_SEAL_INFO, domain)?,
+        );
+        for (_, old) in history.iter().rev() {
+            roots.holder_opening_keys.push(expand(
+                &PrfOutput(old.clone()),
+                HOLDER_EPOCH_SEAL_INFO,
+                domain,
+            )?);
+        }
+        roots.holder_opening_keys.push(legacy);
+        Ok(roots)
     }
 
     #[cfg(feature = "passport")]
@@ -66,6 +98,7 @@ impl IdentityRoots {
         HolderSeed {
             seed: &self.passport_holder_seed,
             sealing_key: &self.holder_sealing_key,
+            opening_keys: &self.holder_opening_keys,
             wallet_context: self.domain.as_bytes(),
         }
     }
@@ -118,20 +151,6 @@ impl IdentityRoots {
     pub fn public_key(&self) -> crate::PublicKey {
         crate::vld0::public_key(&self.identity)
     }
-
-    /// Sign a bounded identity-possession challenge with a dedicated domain.
-    /// This does not authorize a community action or manufacture a passport.
-    pub fn prove_possession(&self, challenge: &[u8]) -> Result<crate::Signature, Error> {
-        crate::vld0::sign(&self.identity, &self.proof_transcript(challenge)?)
-    }
-
-    /// Canonical identity-possession transcript for independent verification.
-    pub fn proof_transcript(&self, challenge: &[u8]) -> Result<Vec<u8>, Error> {
-        if challenge.len() > 4096 {
-            return Err(Error::Limit);
-        }
-        crate::lineage::encode(b"ckmg.identity.proof.v1\0", &(&self.domain, challenge))
-    }
 }
 
 impl Drop for IdentityRoots {
@@ -140,6 +159,9 @@ impl Drop for IdentityRoots {
         self.identity.zeroize();
         self.passport_holder_seed.zeroize();
         self.holder_sealing_key.zeroize();
+        self.holder_opening_keys
+            .iter_mut()
+            .for_each(Zeroize::zeroize);
         self.balance_seed.zeroize();
         self.balance_sealing_key.zeroize();
     }
@@ -160,6 +182,7 @@ fn identity_roots(prf: &PrfOutput, wallet_domain: &str) -> Result<IdentityRoots,
         identity,
         passport_holder_seed,
         holder_sealing_key,
+        holder_opening_keys: Vec::new(),
         balance_seed,
         balance_sealing_key,
     })
@@ -317,6 +340,7 @@ pub(crate) fn with_record_recipient<T>(
 pub struct HolderSeed<'key> {
     seed: &'key Secret,
     sealing_key: &'key Secret,
+    opening_keys: &'key [Secret],
     wallet_context: &'key [u8],
 }
 
@@ -326,8 +350,12 @@ impl HolderSeed<'_> {
     /// exposing the seed. This produces no credential or membership authority.
     /// Wallet must load its authenticated checkpoint and retain lifecycle custody.
     pub fn into_passport_holder(self) -> Result<cpsd::OpaqueHolder, Error> {
+        self.holder_with(self.sealing_key)
+    }
+
+    fn holder_with(&self, sealing_key: &Secret) -> Result<cpsd::OpaqueHolder, Error> {
         let mut seed = Zeroizing::new(**self.seed);
-        let mut key = Zeroizing::new(**self.sealing_key);
+        let mut key = Zeroizing::new(**sealing_key);
         cpsd::OpaqueHolder::from_seed_and_sealing_key(&mut seed, &mut key, self.wallet_context)
             .map_err(|__cause| {
                 crate::cause::emit(
@@ -343,15 +371,34 @@ impl HolderSeed<'_> {
     /// Open the original CPSD sealed holder under freshly authorized wallet custody.
     /// The immutable sealing key is selected only here; neither it nor a plaintext
     /// codec escapes. Wallet must still reconcile its actual compound checkpoint.
+    ///
+    /// Class R: the current epoch's key first, then each predecessor epoch's key and
+    /// the legacy identity key (opening only). The returned holder always seals under
+    /// the current epoch, so the next save reseals out of a removed device's reach.
     pub fn open_passport_holder(
         self,
         sealed: &cpsd::SealedHolder,
     ) -> Result<cpsd::OpaqueHolder, Error> {
-        self.into_passport_holder()?
-            .restored(sealed)
-            .map_err(|__cause| {
-                crate::cause::emit(file!(), line!(), "Error::Open", Error::Open, &__cause)
-            })
+        let current = self.holder_with(self.sealing_key)?;
+        let mut last = match current.restored(sealed) {
+            Ok(holder) => return Ok(holder),
+            Err(cause) => cause,
+        };
+        for key in self.opening_keys {
+            // Opened by an older key, bound to the current epoch's key: the next save
+            // reseals out of a removed device's reach.
+            match current.restored_by(&self.holder_with(key)?, sealed) {
+                Ok(holder) => return Ok(holder),
+                Err(cause) => last = cause,
+            }
+        }
+        Err(crate::cause::emit(
+            file!(),
+            line!(),
+            "Error::Open",
+            Error::Open,
+            &last,
+        ))
     }
 }
 

@@ -207,6 +207,30 @@ macro_rules! shared {
     };
 }
 
+shared!(
+    a_new_scope_draws_an_epoch_root_independent_of_its_identity,
+    {
+        // K1 S4 / M1: identity is only a KDF input; the epoch-1 root is independent,
+        // so rotating the root rotates every class R key derived from it.
+        let mut time = Time::default();
+        let (_, first) = candidate(&mut time);
+        let (_, second) = candidate(&mut time);
+        for created in [&first, &second] {
+            let identity = created.material.identity.as_ref().unwrap();
+            assert_ne!(identity, created.material.root().unwrap());
+            assert!(!created.material.legacy_identity_root());
+        }
+        assert_ne!(
+            first.material.root().unwrap(),
+            second.material.root().unwrap()
+        );
+        // A pre-M1 material (identity == root) is flagged legacy and never newly sealed.
+        let mut legacy = first.material.clone();
+        legacy.identity = legacy.root.clone();
+        assert!(legacy.legacy_identity_root());
+    }
+);
+
 shared!(revision_zero_never_opens_ordinary_or_provisional_custody, {
     let mut time = Time::default();
     let (prf, candidate) = candidate(&mut time);
@@ -480,7 +504,8 @@ shared!(
                     material.root = Some(Zeroizing::new([0; 32]));
                     material.identity = material.root.clone();
                 }
-                2 => material.identity = Some(Zeroizing::new([77; 32])),
+                // M1: identity differs from the root by design; a zero identity refuses.
+                2 => material.identity = Some(Zeroizing::new([0; 32])),
                 3 => material.history.push((1, Zeroizing::new([78; 32]))),
                 _ => unreachable!(),
             }

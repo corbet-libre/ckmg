@@ -114,6 +114,8 @@ impl<S: SecureStore, C: Clock, E: Entropy, A: Authority> Keys<S, C, E, A> {
                 .identity
                 .as_ref()
                 .ok_or(Error::MissingCheckpoint)?,
+            current.material.root()?,
+            &current.material.history,
         )?
         .account_signing(digest)?;
         let signature = signing.sign(sealed, community).map_err(|__cause| {

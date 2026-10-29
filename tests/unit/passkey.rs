@@ -133,21 +133,7 @@ fn legacy_purpose_vectors_remain_stable_and_separate_domains() {
             assert_ne!(value, other);
         }
     }
-    let signature = a.prove_possession(b"challenge").unwrap();
-    crate::verify(
-        &restored.public_key(),
-        &restored.proof_transcript(b"challenge").unwrap(),
-        &signature,
-    )
-    .unwrap();
-    assert!(
-        crate::verify(
-            &restored.public_key(),
-            &restored.proof_transcript(b"other").unwrap(),
-            &signature
-        )
-        .is_err()
-    );
+    assert_eq!(a.public_key(), restored.public_key());
     assert!(lineage_root(&seed, 0).is_err());
     for domain in ["", "bad\0domain", &"a".repeat(257)] {
         assert!(identity_roots(&prf, domain).is_err());
@@ -155,19 +141,63 @@ fn legacy_purpose_vectors_remain_stable_and_separate_domains() {
     }
 }
 
+#[cfg(feature = "passport")]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-fn proof_transcript_enforces_the_4096_byte_bound() {
-    let prf = PrfOutput::from_bytes(&[27; 32]).unwrap();
-    let roots = identity_roots(&prf, "a").unwrap();
-    let max = vec![0u8; 4096];
-    let transcript = roots.proof_transcript(&max).unwrap();
-    let signature = roots.prove_possession(&max).unwrap();
-    crate::verify(&roots.public_key(), &transcript, &signature).unwrap();
-    assert!(matches!(
-        roots.proof_transcript(&vec![0u8; 4097]),
-        Err(Error::Limit)
-    ));
+fn holder_state_sealed_after_a_rotation_is_out_of_the_removed_devices_reach() {
+    // K1 S4 (X3 H3, class R): the removed device keeps its pre-removal checkpoint
+    // (identity, epoch-1 root). Holder state sealed after the rotation (epoch-2 root)
+    // must not open under it; the survivor still opens pre-rotation state via history.
+    use cpsd::rand::{SeedableRng, rngs::StdRng};
+    let device = crate::vld0::public_key(&Secret::new([5; 32]));
+    let identity = Secret::new([31; 32]);
+    let epoch1 = Secret::new([41; 32]);
+    let epoch2 = Secret::new([42; 32]);
+    let removed = IdentityRoots::retained("a", device, &identity, &epoch1, &[]).unwrap();
+    let survivor =
+        IdentityRoots::retained("a", device, &identity, &epoch2, &[(1, epoch1.clone())]).unwrap();
+    let mut rng = StdRng::seed_from_u64(3);
+    let before = removed
+        .holder_seed()
+        .into_passport_holder()
+        .unwrap()
+        .seal(&mut rng)
+        .unwrap();
+    let after = survivor
+        .holder_seed()
+        .into_passport_holder()
+        .unwrap()
+        .seal(&mut rng)
+        .unwrap();
+    assert!(removed.holder_seed().open_passport_holder(&after).is_err());
+    // The survivor opens epoch-1 state, and the reopened holder seals under epoch 2.
+    let reopened = survivor
+        .holder_seed()
+        .open_passport_holder(&before)
+        .unwrap();
+    let resealed = reopened.seal(&mut rng).unwrap();
+    assert!(
+        removed
+            .holder_seed()
+            .open_passport_holder(&resealed)
+            .is_err()
+    );
+    survivor
+        .holder_seed()
+        .open_passport_holder(&resealed)
+        .unwrap();
+    // Legacy holder state sealed under the identity key still opens for the survivor.
+    let legacy = identity_roots(&PrfOutput(identity.clone()), "a")
+        .unwrap()
+        .holder_seed()
+        .into_passport_holder()
+        .unwrap()
+        .seal(&mut rng)
+        .unwrap();
+    survivor
+        .holder_seed()
+        .open_passport_holder(&legacy)
+        .unwrap();
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

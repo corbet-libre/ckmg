@@ -10,6 +10,8 @@ mod tests;
 /// Receipt, Keys or root getter.
 pub struct EnrollmentSeed {
     binding: Binding,
+    // M1: the stable identity, drawn independently of the epoch-1 root.
+    identity: Secret,
     root: Secret,
     operation: OperationId,
 }
@@ -27,6 +29,7 @@ impl EnrollmentSeed {
     pub fn new(binding: Binding, entropy: &mut impl Entropy) -> Result<Self, Error> {
         Ok(Self {
             binding,
+            identity: vld0::random_secret(entropy)?,
             root: vld0::random_secret(entropy)?,
             operation: OperationId(*vld0::random_secret(entropy)?),
         })
@@ -55,7 +58,7 @@ impl EnrollmentSeed {
         let key = passkey::ring_key(prf, self.binding.community())?;
         let material = Material {
             device: passkey::device_seed(prf, self.binding.community())?,
-            identity: Some(self.root.clone()),
+            identity: Some(self.identity.clone()),
             root: Some(self.root),
             history: vec![],
         };
@@ -94,6 +97,10 @@ impl EnrollmentSeed {
             initial: None,
         };
         validate_unenrolled(&metadata, &material)?;
+        if material.legacy_identity_root() {
+            // M1: newly sealed material never reuses the identity as an epoch root.
+            return Err(Error::Unauthorized);
+        }
         let plaintext = encode_checkpoint(&metadata, &material)?;
         let mut sealed = CHECKPOINT_HEADER.to_vec();
         sealed.extend_from_slice(&keyring::seal(
@@ -289,7 +296,9 @@ fn validate_unenrolled(metadata: &Metadata, material: &Material) -> Result<(), E
     let receipt = metadata.output.as_ref().ok_or(Error::Unauthorized)?;
     if receipt.operation.0 == [0; 32]
         || material.root()?.as_slice() == [0; 32]
-        || material.identity.as_ref().map(|key| key.as_slice()) != Some(material.root()?.as_slice())
+        // M1: the identity is drawn independently; retained pre-M1 creations whose
+        // identity equals the root stay openable (flagged legacy), never newly sealed.
+        || material.identity.as_ref().is_none_or(|key| key.as_slice() == [0; 32])
         || !material.history.is_empty()
     {
         return Err(Error::Unauthorized);

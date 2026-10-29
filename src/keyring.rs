@@ -24,16 +24,30 @@ impl Material {
         root: bool,
         rng: &mut impl Entropy,
     ) -> Result<Self, Error> {
-        let common = if root {
-            Some(crate::vld0::random_secret(rng)?)
+        // M1 (K1): a new scope draws its epoch-1 root independently of the stable
+        // identity; the identity is only a KDF input and never an epoch root.
+        let (identity, root) = if root {
+            (
+                Some(crate::vld0::random_secret(rng)?),
+                Some(crate::vld0::random_secret(rng)?),
+            )
         } else {
-            None
+            (None, None)
         };
         Ok(Self {
             device: passkey::device_seed(prf, community)?,
-            identity: common.clone(),
-            root: common,
+            identity,
+            root,
             history: Vec::new(),
+        })
+    }
+
+    /// A legacy scope (before K1 M1): its identity equals one of its epoch roots.
+    /// Flagged only; such scopes are not migrated.
+    pub(crate) fn legacy_identity_root(&self) -> bool {
+        self.identity.as_ref().is_some_and(|identity| {
+            self.root.as_ref() == Some(identity)
+                || self.history.iter().any(|(_, old)| old == identity)
         })
     }
 

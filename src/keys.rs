@@ -1999,6 +1999,8 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
             current.metadata.lineage.binding.community(),
             vld0::public_key(&current.material.device),
             seeds,
+            current.material.root()?,
+            &current.material.history,
         )?;
         Ok(use_identity(&roots))
     }
@@ -2147,6 +2149,8 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
             current.metadata.lineage.binding.community(),
             vld0::public_key(&current.material.device),
             seeds,
+            current.material.root()?,
+            &current.material.history,
         )?;
         Ok(use_identity(&roots))
     }
