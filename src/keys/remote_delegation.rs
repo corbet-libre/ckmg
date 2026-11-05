@@ -25,6 +25,8 @@ const SEAL_DOMAIN: &[u8] = b"ckmg.remote-delegation.seal.v1\0";
 /// recipient, the replaced delegate and the purpose allowlist, so the ceremony evidence
 /// covers where the material goes.
 const STATEMENT_DOMAIN: &[u8] = b"ckmg.remote-device-delegation.v1\0";
+/// `Action::DelegateDevice` statement domain of a pure delegate removal: it names the key.
+const REMOVAL_DOMAIN: &[u8] = b"ckmg.delegate-removal.v1\0";
 /// HPKE base-mode overhead of [`vld0::seal_to`]: header, encapsulated key and tag.
 const SEAL_OVERHEAD: usize = 5 + 32 + 16;
 
@@ -61,6 +63,16 @@ impl DelegationOffer {
             vld0::validate_public_key(old)?;
         }
         Ok(())
+    }
+
+    /// The `Action::DelegateDevice` statement of delegating `purposes` to this offer, which
+    /// the wallet's single-use admission names together with `K_d` (decided 2026-11-05, Q1).
+    pub fn statement(&self, purposes: &[Purpose]) -> Result<[u8; 32], Error> {
+        let purposes = checked_purposes(purposes)?;
+        digest(
+            STATEMENT_DOMAIN,
+            &(self.device, self.recipient, self.replaces, &purposes),
+        )
     }
 
     fn associated_data(&self) -> Vec<u8> {
@@ -190,10 +202,7 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
         offer.check()?;
         let purposes = checked_purposes(purposes)?;
         self.loaded()?.material.root()?;
-        let statement = digest(
-            STATEMENT_DOMAIN,
-            &(offer.device, offer.recipient, offer.replaces, &purposes),
-        )?;
+        let statement = offer.statement(&purposes)?;
         let Enrolled {
             candidate,
             lineage,
@@ -221,6 +230,47 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
                 sealed,
             },
         ))
+    }
+}
+
+/// The `Action::DelegateDevice` statement of removing `delegate` from the lineage (a pure
+/// delegate revocation, decided 2026-11-05, Q2).
+pub fn delegate_removal_statement(delegate: &PublicKey) -> Result<[u8; 32], Error> {
+    digest(REMOVAL_DOMAIN, delegate)
+}
+
+impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
+    /// Remove `delegate` from `lineage.delegates` by a root-signed revision + 1 that changes
+    /// nothing else (a pure delegate revocation; the registry row is revoked through the
+    /// community's own path). Fresh `Action::DelegateDevice` authority for `delegate` and
+    /// [`delegate_removal_statement`]; a device, the root or an unlisted key is refused. The
+    /// receipt is published and acknowledged as usual.
+    pub async fn remove_delegate(
+        &mut self,
+        delegate: PublicKey,
+        evidence: &[u8],
+    ) -> Result<Receipt, Error> {
+        self.writable()?;
+        self.loaded()?.material.root()?;
+        let statement = delegate_removal_statement(&delegate)?;
+        self.authorize(
+            Action::DelegateDevice,
+            Some(delegate),
+            Some(statement),
+            evidence,
+        )
+        .await?;
+        self.writable()?;
+        let mut candidate = self.loaded()?.clone();
+        let lineage = &mut candidate.metadata.lineage;
+        if lineage.version != 2 || !lineage.delegates.contains(&delegate) {
+            return Err(Error::Unauthorized);
+        }
+        lineage.delegates.retain(|key| *key != delegate);
+        lineage.revision = lineage.revision.checked_add(1).ok_or(Error::Limit)?;
+        lineage.signature = vld0::sign(candidate.material.root()?, &lineage.signed_bytes()?)?;
+        let lineage = candidate.metadata.lineage.clone();
+        self.commit_delegate(candidate, &lineage).await
     }
 }
 

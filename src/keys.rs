@@ -43,7 +43,9 @@ pub use inspection::{
     CompletionIntent, InitialCheckpointProvenance, InitialLineageReader, LineageReadCapability,
     LineageReadCustody, PendingCompletion, PendingCreation, ProvisionalLineage, inspect_checkpoint,
 };
-pub use remote_delegation::{DelegationOffer, DelegationRequest, SealedDelegation};
+pub use remote_delegation::{
+    DelegationOffer, DelegationRequest, SealedDelegation, delegate_removal_statement,
+};
 pub use transport::TransportSession;
 
 const CHECKPOINT_HEADER: &[u8] = b"ckmg.checkpoint.v1\0";

@@ -309,10 +309,15 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
             || previous.revision.checked_add(1) != Some(next.revision)
             || next.revision < 2
             || !previous.devices.iter().all(|d| next.devices.contains(d))
-            || !previous
-                .delegates
-                .iter()
-                .all(|d| next.delegates.contains(d))
+            || !match &receipt.change {
+                // A delegation revision changes exactly one delegate (Q2, 2026-11-05): an
+                // added one (dropping the one it replaces) or a pure removal.
+                Change::DeviceDelegated(_) => next.delegate_change(previous).is_ok(),
+                _ => previous
+                    .delegates
+                    .iter()
+                    .all(|d| next.delegates.contains(d)),
+            }
         {
             return Err(Error::Unauthorized);
         }

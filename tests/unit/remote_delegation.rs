@@ -455,3 +455,139 @@ shared!(
         );
     }
 );
+
+/// Q2 (decided 2026-11-05): a delegation revision changes exactly one delegate over exactly
+/// the lineage it extends: one added (optionally replacing one), or one removed; never a
+/// device, the root, the epoch or the identity; never over a stale base.
+shared!(
+    a_delegation_revision_changes_one_delegate_and_never_a_device_or_the_root,
+    {
+        let mut w = Wallet::new().await;
+        let base = w.keys.lineage().await.unwrap();
+        let first = cli(None);
+        let (receipt, sealed) = w.delegate(&first.offer(), &[member("board")]).await;
+        let Change::DeviceDelegated(added) = receipt.change.clone() else {
+            panic!("a delegation revision");
+        };
+        let k1 = first.offer().device;
+        assert_eq!(
+            added.delegate_change(&base),
+            Ok(crate::DelegateChange::Added {
+                key: k1,
+                replaced: None
+            })
+        );
+        let second = cli(Some(k1));
+        let (receipt, _) = w.delegate(&second.offer(), &[member("board")]).await;
+        let Change::DeviceDelegated(replaced) = receipt.change.clone() else {
+            panic!("a delegation revision");
+        };
+        let k2 = second.offer().device;
+        assert_eq!(
+            replaced.delegate_change(&added),
+            Ok(crate::DelegateChange::Added {
+                key: k2,
+                replaced: Some(k1)
+            })
+        );
+        // Over a stale base (two revisions back) nothing counts.
+        assert_eq!(replaced.delegate_change(&base), Err(Error::Unauthorized));
+        let receipt = w.keys.remove_delegate(k2, CEREMONY).await.unwrap();
+        w.current.publish(&receipt);
+        w.keys.acknowledge(receipt.operation).await.unwrap();
+        let Change::DeviceDelegated(removed) = receipt.change.clone() else {
+            panic!("a delegation revision");
+        };
+        assert_eq!(
+            removed.delegate_change(&replaced),
+            Ok(crate::DelegateChange::Removed { key: k2 })
+        );
+        assert!(removed.delegates.is_empty() && removed.devices == base.devices);
+        // Touching a device, the root, the epoch or the identity, adding two delegates or
+        // changing nothing is refused.
+        let device = cli(None).offer().device;
+        let mut devices = added.clone();
+        devices.devices.push(device);
+        devices.devices.sort();
+        let mut root = added.clone();
+        root.root = cli(None).offer().device;
+        let mut epoch = added.clone();
+        epoch.epoch += 1;
+        let mut identity = added.clone();
+        identity.identity = Some(cli(None).offer().device);
+        let mut two = added.clone();
+        two.delegates.push(cli(None).offer().device);
+        two.delegates.sort();
+        let mut nothing = base.clone();
+        nothing.revision += 1;
+        for changed in [devices, root, epoch, identity, two, nothing] {
+            assert_eq!(changed.delegate_change(&base), Err(Error::Unauthorized));
+        }
+        let _ = sealed;
+    }
+);
+
+/// A pure delegate removal (Q2): only a listed delegate, never a device or an unlisted key,
+/// and only under the ceremony evidence.
+shared!(a_pure_delegate_removal_refuses_devices_and_unlisted_keys, {
+    let mut w = Wallet::new().await;
+    let device = w.keys.lineage().await.unwrap().devices[0];
+    let request = cli(None);
+    w.delegate(&request.offer(), &[member("board")]).await;
+    assert_eq!(
+        w.keys.remove_delegate(device, CEREMONY).await.err(),
+        Some(Error::Unauthorized)
+    );
+    assert_eq!(
+        w.keys
+            .remove_delegate(cli(None).offer().device, CEREMONY)
+            .await
+            .err(),
+        Some(Error::Unauthorized)
+    );
+    assert_eq!(
+        w.keys
+            .remove_delegate(request.offer().device, b"no ceremony")
+            .await
+            .err(),
+        Some(Error::Unauthorized)
+    );
+});
+
+/// The next lineage record of a re-delegation and of a pure removal is prepared like any
+/// other revision (Q2: the replaced or removed delegate leaves `delegates`).
+shared!(
+    the_revision_record_of_a_re_delegation_or_a_removal_is_prepared,
+    {
+        let mut w = Wallet::new().await;
+        let first = cli(None);
+        w.delegate(&first.offer(), &[member("board")]).await;
+        let previous = w.keys.lineage().await.unwrap();
+        let second = cli(Some(first.offer().device));
+        let (receipt, _) = w
+            .keys
+            .delegate_remote_device(&second.offer(), &[member("board")], CEREMONY)
+            .await
+            .unwrap();
+        assert!(
+            w.keys
+                .prepare_lineage_revision_record(&receipt, &previous, b"evidence", &[])
+                .await
+                .is_ok()
+        );
+        w.current.publish(&receipt);
+        w.keys.acknowledge(receipt.operation).await.unwrap();
+        let previous = w.keys.lineage().await.unwrap();
+        let receipt = w
+            .keys
+            .remove_delegate(second.offer().device, CEREMONY)
+            .await
+            .unwrap();
+        assert!(
+            w.keys
+                .prepare_lineage_revision_record(&receipt, &previous, b"evidence", &[])
+                .await
+                .is_ok()
+        );
+    }
+);

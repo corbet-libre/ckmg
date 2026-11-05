@@ -91,6 +91,23 @@ pub struct Lineage {
     pub signature: Signature,
 }
 
+/// The one change a `DeviceDelegated` revision makes ([`Lineage::delegate_change`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DelegateChange {
+    /// One delegate added; `replaced` is the delegate it replaces (re-delegation), if any.
+    Added {
+        /// The added delegation key.
+        key: PublicKey,
+        /// The removed delegation key it replaces.
+        replaced: Option<PublicKey>,
+    },
+    /// One delegate removed and nothing added: a pure delegate revocation.
+    Removed {
+        /// The removed delegation key.
+        key: PublicKey,
+    },
+}
+
 impl Lineage {
     /// Canonical transcript, independent of a transport's JSON formatting.
     pub fn signed_bytes(&self) -> Result<Vec<u8>, Error> {
@@ -170,6 +187,46 @@ impl Lineage {
             }
         }
         Ok(())
+    }
+
+    /// What this lineage, as a `DeviceDelegated` revision, changes relative to `previous`, the
+    /// exact lineage it extends (decided 2026-11-05, A11 Q2): revision + 1 with the same
+    /// version, binding, epoch, root, identity and devices; at most ONE delegate added (never a
+    /// device or a root) and at most one delegate removed, and something changes. Anything
+    /// else, including a revision over another base, is refused. Signatures are not checked.
+    pub fn delegate_change(&self, previous: &Lineage) -> Result<DelegateChange, Error> {
+        self.shape()?;
+        previous.shape()?;
+        if self.version != previous.version
+            || self.binding != previous.binding
+            || self.epoch != previous.epoch
+            || self.root != previous.root
+            || self.identity != previous.identity
+            || self.devices != previous.devices
+            || previous.revision.checked_add(1) != Some(self.revision)
+        {
+            return Err(Error::Unauthorized);
+        }
+        let added: Vec<PublicKey> = self
+            .delegates
+            .iter()
+            .filter(|key| !previous.delegates.contains(key))
+            .copied()
+            .collect();
+        let removed: Vec<PublicKey> = previous
+            .delegates
+            .iter()
+            .filter(|key| !self.delegates.contains(key))
+            .copied()
+            .collect();
+        match (added.as_slice(), removed.as_slice()) {
+            ([key], replaced) if replaced.len() <= 1 => Ok(DelegateChange::Added {
+                key: *key,
+                replaced: replaced.first().copied(),
+            }),
+            ([], [key]) => Ok(DelegateChange::Removed { key: *key }),
+            _ => Err(Error::Unauthorized),
+        }
     }
 
     /// Check the self-signature. This does not establish trusted origin or freshness;

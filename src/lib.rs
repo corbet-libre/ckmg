@@ -68,10 +68,12 @@ pub use keys::{
     InitialLineageReader, KeyHandle, Keys, LineageReadCapability, LineageReadCustody,
     MAX_DELEGATED_PURPOSES, OperationId, PendingCompletion, PendingCreation, ProvisionalLineage,
     Receipt, RestoreRoot, SealedDelegation, State, TransportSession, UnenrolledCreation,
-    Vld0Signer, inspect_checkpoint, wallet_birth_device_payload, wallet_birth_passport_payload,
+    Vld0Signer, delegate_removal_statement, inspect_checkpoint, wallet_birth_device_payload,
+    wallet_birth_passport_payload,
 };
 pub use lineage::{
-    Binding, KeyCertificate, Lineage, PairingGrant, PairingRequest, RootEnvelope, Rotation,
+    Binding, DelegateChange, KeyCertificate, Lineage, PairingGrant, PairingRequest, RootEnvelope,
+    Rotation,
 };
 pub use node_cipher::Vld0NodeCipher;
 pub use ports::{
