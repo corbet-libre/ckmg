@@ -200,6 +200,93 @@ fn holder_state_sealed_after_a_rotation_is_out_of_the_removed_devices_reach() {
         .unwrap();
 }
 
+#[cfg(feature = "wallet-engine")]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn wallet_engine_state_sealed_after_a_rotation_is_out_of_the_removed_devices_reach() {
+    // K1 S4 (X3 H3, class R): the engine state key follows the epoch root; history and
+    // the pre-S4 identity key only open. The account-key capsule keeps the class S key.
+    let device = crate::vld0::public_key(&Secret::new([5; 32]));
+    let identity = Secret::new([31; 32]);
+    let epoch1 = Secret::new([41; 32]);
+    let epoch2 = Secret::new([42; 32]);
+    let epoch3 = Secret::new([43; 32]);
+    let removed = IdentityRoots::retained("a", device, &identity, &epoch1, &[]).unwrap();
+    let survivor = IdentityRoots::retained(
+        "a",
+        device,
+        &identity,
+        &epoch3,
+        &[(1, epoch1.clone()), (2, epoch2.clone())],
+    )
+    .unwrap();
+    assert_eq!(
+        survivor.balance_state_key,
+        expand(
+            &PrfOutput(epoch3.clone()),
+            b"ckmg.wallet-balance-seal.epoch.v2\0",
+            "a"
+        )
+        .unwrap()
+    );
+    let legacy_roots = identity_roots(&PrfOutput(identity.clone()), "a").unwrap();
+    assert_eq!(
+        survivor.balance_opening_keys,
+        [
+            expand(
+                &PrfOutput(epoch2),
+                b"ckmg.wallet-balance-seal.epoch.v2\0",
+                "a"
+            )
+            .unwrap(),
+            expand(
+                &PrfOutput(epoch1.clone()),
+                b"ckmg.wallet-balance-seal.epoch.v2\0",
+                "a"
+            )
+            .unwrap(),
+            legacy_roots.balance_sealing_key.clone(),
+        ]
+    );
+    assert_eq!(
+        survivor.balance_sealing_key,
+        legacy_roots.balance_sealing_key
+    );
+    let before = removed.wallet_engine().unwrap().seal().unwrap();
+    let after = survivor.wallet_engine().unwrap().seal().unwrap();
+    assert!(removed.wallet_engine().unwrap().restored(&after).is_err());
+    let resealed = survivor
+        .wallet_engine()
+        .unwrap()
+        .restored(&before)
+        .unwrap()
+        .seal()
+        .unwrap();
+    assert!(
+        removed
+            .wallet_engine()
+            .unwrap()
+            .restored(&resealed)
+            .is_err()
+    );
+    // Pre-S4 state, sealed under the identity key, still opens for the survivor.
+    let legacy = legacy_roots.wallet_engine().unwrap().seal().unwrap();
+    survivor.wallet_engine().unwrap().restored(&legacy).unwrap();
+    // A capsule sealed before the rotation still signs through the class S key.
+    let capsule = removed
+        .wallet_engine()
+        .unwrap()
+        .prepare_account_key("a", [5; 32])
+        .unwrap()
+        .seal()
+        .unwrap();
+    survivor
+        .account_signing([9; 32])
+        .unwrap()
+        .sign(&capsule, "a")
+        .unwrap();
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn store_cipher_seal_enforces_both_bounds_at_exact_limits() {
@@ -319,6 +406,27 @@ fn profile_storage_key_is_label_bound_and_separates_communities() {
     assert_ne!(*key, [0; 32]);
     assert_ne!(profile_storage_key(&common, "b").unwrap(), key);
     assert!(profile_storage_key(&common, "").is_err());
+    // Class R (K1 H3): the current key follows the epoch root; history and the
+    // identity-derived key above only open, newest first.
+    let (epoch1, epoch2) = (Secret::new([41; 32]), Secret::new([42; 32]));
+    let (current, opening) =
+        profile_storage_keys(&common, &epoch2, &[(1, epoch1.clone())], "a").unwrap();
+    let v3 = |root: &Secret, community| {
+        expand(
+            &PrfOutput(root.clone()),
+            b"ckmg.profile-envelope-storage.v3\0",
+            community,
+        )
+        .unwrap()
+    };
+    assert_eq!(current, v3(&epoch2, "a"));
+    assert_eq!(opening, [v3(&epoch1, "a"), key.clone()]);
+    assert_ne!(current, key);
+    assert_eq!(
+        profile_storage_keys(&common, &epoch2, &[], "b").unwrap().0,
+        v3(&epoch2, "b")
+    );
+    assert!(profile_storage_keys(&common, &epoch2, &[], "").is_err());
 }
 
 #[cfg(feature = "profile-envelope")]

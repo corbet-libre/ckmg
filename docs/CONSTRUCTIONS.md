@@ -191,7 +191,8 @@ full record-key codec, raw read secret, or secret accessor is added.
 The stable common identity retained through equal-passkey pairing and root rotations
 is also the input for a separate HKDF-SHA256 purpose. Reuse salt
 `ckmg.passkey-prf.v1`, with info `ckmg.wallet-holder-seal.v1\0` followed by the
-exact authenticated wallet domain. The 32-byte result stays private to Keys and
+exact authenticated wallet domain; since K1 S4 this key only opens holder state sealed
+before (see the class R table below). The 32-byte result stays private to Keys and
 is transferred only into CPSD's key-bound constructor/open operation. It is never
 derived from an individual authenticator PRF. Existing identity and holder-seed
 labels/bytes are unchanged. The CPSD holder cannot receive a replacement sealing
@@ -204,12 +205,35 @@ labels under the existing salt `ckmg.passkey-prf.v1`: `ckmg.wallet-balance-seed.
 plus NUL and actual wallet domain, and `ckmg.wallet-balance-seal.v1` plus NUL and
 that domain. Input is the retained random common identity root, never an individual
 passkey PRF. Existing identity/passport labels and stored formats stay unchanged.
+The `ckmg.wallet-balance-seal.v1` key now seals only the account-key capsule (class S,
+below); the engine state key is class R.
 Both derived buffers stay private/zeroizing; the original engine constructor wipes
 its temporary inputs and permanently binds the actual wallet context and cipher.
 The engine owns its format, maintained AEAD and random nonces. Keys reexports its
 original package types; upper Wallet must not mix them with a second local-path
 instance. Qualification order is internal engine on real Wallet main, then Keys,
 then upper Wallet Store integration, with no Cargo patch or source alias.
+
+## Class R sealing keys follow the epoch root (K1 H3)
+
+A device removal rotates the lineage root, so every key that seals state written
+after the removal is derived from the CURRENT epoch root with the same HKDF-SHA256
+construction and salt, info `label || wallet domain` (Profile: `|| community`):
+
+| Key | Label (plus NUL) | Opening only, newest first |
+|---|---|---|
+| Holder sealing key | `ckmg.wallet-holder-seal.epoch.v2` | each history root's key, then `ckmg.wallet-holder-seal.v1` (identity) |
+| Wallet engine state key | `ckmg.wallet-balance-seal.epoch.v2` | each history root's key, then `ckmg.wallet-balance-seal.v1` (identity) |
+| Profile Envelope storage key | `ckmg.profile-envelope-storage.v3` | each history root's key, then `ckmg.profile-envelope-storage.v2` (identity) |
+
+The history roots are the checkpoint's opening-only predecessors; the last entry is the
+key that sealed before this change. Opening tries the current key first; whatever opens
+is bound to the current key, so the next seal or wrap leaves the removed device's reach
+(cpsd `OpaqueHolder::restored_by`, the cwlt Engine's opening keys, cnvl
+`Custodian::with_predecessors`). Nothing seals under an opening key. The account-key
+capsule keeps `ckmg.wallet-balance-seal.v1` (class S): it guards a stable scalar that is
+committed in the accepted account record, so resealing gains nothing. What a removed
+device read before its removal stays readable to it.
 
 ## Common-root compound wrapping
 

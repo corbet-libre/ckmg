@@ -1845,6 +1845,146 @@ fn a_lineage_revision_for_another_head_is_refused_by_the_authority() {
     });
 }
 
+/// K1 S4 (X3 H3) journey: device removal rotates every class R key. The removed device
+/// keeps exactly its pre-removal checkpoint and the lineage it last saw, so its own
+/// authority still calls it current: only the epoch root keeps holder state, Wallet
+/// engine state and Profile key wraps made after `apply_rotation` out of its reach. The
+/// survivor still opens everything sealed before, and its next wrap leaves the old reach.
+#[cfg(all(
+    feature = "wallet-engine",
+    feature = "passport",
+    feature = "profile-envelope"
+))]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn a_removed_device_with_its_pre_removal_checkpoint_cannot_open_state_sealed_after_rotation() {
+    use cpsd::rand::{SeedableRng, rngs::StdRng};
+    use std::{cell::RefCell, rc::Rc};
+    block_on(async {
+        let store = Memory::default();
+        let time = Time::default();
+        let guard = Guard::default();
+        let mut owner = machine(&store, &time, &guard, 161);
+        let mut removed = machine(&store, &time, &guard, 162);
+        create(&mut owner, &guard, &prf(1), &binding("a")).await;
+        let grant = pair(&mut owner, &mut removed, &guard, &prf(2)).await;
+        let mut rng = StdRng::seed_from_u64(7);
+        let context = envelope::Context {
+            community: "a".into(),
+            owner: "pseudonym-a".into(),
+            profile_revision: 1,
+            schema_revision: 1,
+            key_generation: 1,
+        };
+        let holder_before = owner
+            .with_holder_seed(|seed| seed.into_passport_holder().unwrap().seal(&mut rng).unwrap())
+            .await
+            .unwrap();
+        let wallet_before = owner.wallet_engine().await.unwrap().seal().unwrap();
+        let profile_before = owner
+            .with_profile_custody(|_, custody| {
+                custody
+                    .seal(context.clone(), b"before")
+                    .unwrap()
+                    .1
+                    .wrap()
+                    .unwrap()
+            })
+            .await
+            .unwrap();
+        // The removed device's checkpoint and its last authenticated lineage view.
+        let checkpoint = Memory(Rc::new(RefCell::new(store.0.borrow().clone())));
+        let stale = Guard(Rc::new(RefCell::new(guard.0.borrow().clone())));
+        let mut thief = machine(&checkpoint, &time, &stale, 163);
+        thief.unlock(&prf(2), "a").await.unwrap();
+        prepare(&mut owner, grant.request.device).await;
+        let receipt = owner.commit().await.unwrap().unwrap();
+        guard.publish(&receipt);
+        owner.acknowledge(receipt.operation).await.unwrap();
+        removed.unlock(&prf(2), "a").await.unwrap();
+        let adopted = removed
+            .apply_rotation(rotation(&receipt), &adoption(rotation(&receipt)))
+            .await
+            .unwrap();
+        removed.acknowledge(adopted.operation).await.unwrap();
+        assert_eq!(removed.state(), State::Revoked);
+
+        // Holder state.
+        let holder_after = owner
+            .with_holder_seed(|seed| seed.into_passport_holder().unwrap().seal(&mut rng).unwrap())
+            .await
+            .unwrap();
+        assert!(opens_holder(&mut owner, &holder_before).await);
+        assert!(opens_holder(&mut thief, &holder_before).await);
+        assert!(opens_holder(&mut owner, &holder_after).await);
+        assert!(!opens_holder(&mut thief, &holder_after).await);
+
+        // Wallet engine state.
+        let wallet_after = owner.wallet_engine().await.unwrap().seal().unwrap();
+        owner.restore_wallet_engine(&wallet_before).await.unwrap();
+        thief.restore_wallet_engine(&wallet_before).await.unwrap();
+        let resealed = owner
+            .restore_wallet_engine(&wallet_before)
+            .await
+            .unwrap()
+            .seal()
+            .unwrap();
+        for sealed in [&wallet_after, &resealed] {
+            owner.restore_wallet_engine(sealed).await.unwrap();
+            assert_eq!(
+                thief.restore_wallet_engine(sealed).await.err(),
+                Some(Error::Open)
+            );
+        }
+
+        // Profile Envelope key wraps.
+        let profile_after = owner
+            .with_profile_custody(|_, custody| {
+                custody
+                    .seal(context.clone(), b"after")
+                    .unwrap()
+                    .1
+                    .wrap()
+                    .unwrap()
+            })
+            .await
+            .unwrap();
+        let rehomed = owner
+            .with_profile_custody(|_, custody| {
+                custody
+                    .restore(context.clone(), &profile_before)
+                    .unwrap()
+                    .wrap()
+                    .unwrap()
+            })
+            .await
+            .unwrap();
+        assert!(opens_profile(&mut thief, &context, &profile_before).await);
+        for wrapped in [&profile_after, &rehomed] {
+            assert!(opens_profile(&mut owner, &context, wrapped).await);
+            assert!(!opens_profile(&mut thief, &context, wrapped).await);
+        }
+    });
+}
+
+#[cfg(feature = "passport")]
+async fn opens_holder(keys: &mut Machine, sealed: &cpsd::SealedHolder) -> bool {
+    keys.with_holder_seed(|seed| seed.open_passport_holder(sealed).is_ok())
+        .await
+        .unwrap()
+}
+
+#[cfg(feature = "profile-envelope")]
+async fn opens_profile(
+    keys: &mut Machine,
+    context: &envelope::Context,
+    wrapped: &envelope::WrappedReadKey,
+) -> bool {
+    keys.with_profile_custody(|_, custody| custody.restore(context.clone(), wrapped).is_ok())
+        .await
+        .unwrap()
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn retained_checkpoint_refuses_tampered_stored_bytes() {

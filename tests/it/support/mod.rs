@@ -36,7 +36,7 @@ pub fn wire_purpose(scope: Scope, label: &str) -> Purpose {
 
 #[derive(Clone, Default)]
 pub struct Memory(pub Rc<RefCell<MemoryData>>);
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct MemoryData {
     pub records: HashMap<Locator, Vec<u8>>,
     pub fault: Fault,

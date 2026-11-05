@@ -2033,7 +2033,13 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
             .identity
             .as_ref()
             .ok_or(Error::MissingCheckpoint)?;
-        let wrapping = passkey::profile_storage_key(common, binding.community())?;
+        // Class R (K1 H3): wraps go under the current epoch root's storage key only.
+        let (wrapping, opening) = passkey::profile_storage_keys(
+            common,
+            current.material.root()?,
+            &current.material.history,
+            binding.community(),
+        )?;
         // The certified Device-scope Profile purpose key, never the device scalar: the
         // device's X25519 key opens its root envelopes and stays root transport only.
         let purpose = Purpose::reserved(Scope::Device, PROFILE_HPKE, 0)?;
@@ -2060,7 +2066,8 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
         )
         .map_err(|__cause| {
             crate::cause::emit(file!(), line!(), "Error::Crypto", Error::Crypto, &__cause)
-        })?;
+        })?
+        .with_predecessors(opening.iter().map(|key| &**key).collect());
         let signer = ProfileSigner {
             device: &current.material.device,
             public_key: public,

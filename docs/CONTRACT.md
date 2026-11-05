@@ -33,7 +33,7 @@ holder custody is installed only in its separately selected wallet scope.
 | `with_ed25519_signer` | Fresh asynchronous authority check, then a synchronous, borrowed plain-Ed25519 signer for an upstream engine. Only public key/sign operations; the purpose seed stays inside Keys and the signer cannot escape the callback. |
 | `with_vld0_signer` | Borrow a distinct synchronous VLD0 purpose signer after fresh authorization; retain the original descriptor/value transcript bytes and VLD0_SIGN context. |
 | `sign_device_ed25519_current` | The only Keys path that signs with the device key: one exact-admitted transcript in one `DeviceFormat` of class `Admitted`, led by that format's tag. No raw device signer exists. |
-| `with_profile_custody` | Lend the Profile signer (only the cpfl publication and cgrd bundle formats) and Envelope custody keyed by the certified Device-scope `ckmg.profile.hpke` purpose key, never the device scalar. |
+| `with_profile_custody` | Lend the Profile signer (only the cpfl publication and cgrd bundle formats) and Envelope custody keyed by the certified Device-scope `ckmg.profile.hpke` purpose key, never the device scalar. Its storage key comes from the current epoch root; the predecessor epochs' keys and the legacy identity key only open, so a restored key's next wrap is out of a removed device's reach. |
 | `device_salt` | The stamp salt `SHA-256(Ed25519(device, salt tag ‖ payload))`; the signature never leaves Keys and no signer accepts the salt tag. |
 | `with_holder_seed` | With feature passport, lend a one-use opaque holder initializer after fresh current authorization. Wallet consumes it and owns the resulting maintained engine; no byte/RNG getter or raw callback exists. |
 | `seal`, `open` | Purpose encryption with context as AAD. Member scope works across paired devices; device scope is independent. |
@@ -280,9 +280,11 @@ lends no raw device signer.
 
 With feature `wallet-engine`, `Keys::wallet_engine().await` freshly authorizes
 custody and constructs the original internal Wallet Engine with its retained
-common-root-derived balance seed and separate immutable sealing key.
-`restore_wallet_engine(&wallet_engine::Sealed).await` restores only through that
-original bound engine. `ckmg::wallet_engine` reexports the exact dependency crate,
+common-root-derived balance seed and two separate immutable sealing keys: the state
+key of the current epoch root (its predecessors only open) and the stable
+account-key capsule key. `restore_wallet_engine(&wallet_engine::Sealed).await`
+restores only through that original bound engine, which rebinds older state to the
+current state key. `ckmg::wallet_engine` reexports the exact dependency crate,
 so upper Wallet can use those same types when its own workspace is a different
 Cargo source identity. No seed/RNG/codec callback, secret getter, rekey or arbitrary
 caller context is added. Construction/opening is not accepted balance, a Wave,

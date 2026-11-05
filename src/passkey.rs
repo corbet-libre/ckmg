@@ -21,7 +21,10 @@ const HOLDER_SEAL_INFO: &[u8] = b"ckmg.wallet-holder-seal.v1\0";
 // device removed by a rotation cannot open holder state sealed after it.
 const HOLDER_EPOCH_SEAL_INFO: &[u8] = b"ckmg.wallet-holder-seal.epoch.v2\0";
 const BALANCE_SEED_INFO: &[u8] = b"ckmg.wallet-balance-seed.v1\0";
+// Class S: seals the account-key capsule, which guards a stable scalar; opens pre-S4 state.
 const BALANCE_SEAL_INFO: &[u8] = b"ckmg.wallet-balance-seal.v1\0";
+// Class R (K1 H3): the Wallet engine state key of each epoch comes from that epoch's root.
+const BALANCE_EPOCH_SEAL_INFO: &[u8] = b"ckmg.wallet-balance-seal.epoch.v2\0";
 const DEVICE_INFO: &[u8] = b"ckmg.device-lineage-seed.v1\0";
 
 /// Opaque 32-byte input from device-side Passkeys. Wiped on drop; no Debug,
@@ -62,13 +65,18 @@ pub struct IdentityRoots {
     // Opening only, newest first: the history epochs' keys, then the legacy identity key.
     holder_opening_keys: Vec<Secret>,
     balance_seed: Secret,
+    // Class S: the account-key capsule key.
     balance_sealing_key: Secret,
+    // Class R: the engine state key, and its opening-only keys as for the holder.
+    balance_state_key: Secret,
+    balance_opening_keys: Vec<Secret>,
 }
 
 impl IdentityRoots {
     /// `identity` is only a KDF input for the stable (class S) secrets; the class R
-    /// holder sealing key comes from the current epoch `root`, and `history` (the
-    /// predecessor epoch roots) together with the legacy identity key only opens.
+    /// holder sealing key and Wallet engine state key come from the current epoch
+    /// `root`, and `history` (the predecessor epoch roots) together with the legacy
+    /// identity keys only opens.
     pub(crate) fn retained(
         domain: &str,
         device: crate::PublicKey,
@@ -78,18 +86,20 @@ impl IdentityRoots {
     ) -> Result<Self, Error> {
         let _ = device;
         let mut roots = identity_roots(&PrfOutput(common.clone()), domain)?;
-        let legacy = std::mem::replace(
-            &mut roots.holder_sealing_key,
-            expand(&PrfOutput(root.clone()), HOLDER_EPOCH_SEAL_INFO, domain)?,
-        );
-        for (_, old) in history.iter().rev() {
-            roots.holder_opening_keys.push(expand(
-                &PrfOutput(old.clone()),
-                HOLDER_EPOCH_SEAL_INFO,
-                domain,
-            )?);
-        }
-        roots.holder_opening_keys.push(legacy);
+        (roots.holder_sealing_key, roots.holder_opening_keys) = epoch_keys(
+            root,
+            history,
+            HOLDER_EPOCH_SEAL_INFO,
+            domain,
+            roots.holder_sealing_key.clone(),
+        )?;
+        (roots.balance_state_key, roots.balance_opening_keys) = epoch_keys(
+            root,
+            history,
+            BALANCE_EPOCH_SEAL_INFO,
+            domain,
+            roots.balance_sealing_key.clone(),
+        )?;
         Ok(roots)
     }
 
@@ -103,20 +113,36 @@ impl IdentityRoots {
         }
     }
 
+    /// The engine seals its state under the class R epoch key and opens older state
+    /// through the opening-only keys, so `restored` rebinds it to the current key; the
+    /// account-key capsule keeps the class S key (K1 H3).
     #[cfg(feature = "wallet-engine")]
     pub(crate) fn wallet_engine(&self) -> Result<cwlt_engine::Engine, Error> {
         let mut seed = Zeroizing::new(*self.balance_seed);
-        let mut key = Zeroizing::new(*self.balance_sealing_key);
-        cwlt_engine::Engine::from_seed_and_sealing_key(&mut seed, &mut key, self.domain.as_bytes())
-            .map_err(|__cause| {
-                crate::cause::emit(
-                    file!(),
-                    line!(),
-                    "Error::Encoding",
-                    Error::Encoding,
-                    &__cause,
-                )
-            })
+        let mut state = Zeroizing::new(*self.balance_state_key);
+        let mut opening = Zeroizing::new(
+            self.balance_opening_keys
+                .iter()
+                .map(|key| **key)
+                .collect::<Vec<_>>(),
+        );
+        let mut account = Zeroizing::new(*self.balance_sealing_key);
+        cwlt_engine::Engine::from_seed_and_sealing_keys(
+            &mut seed,
+            &mut state,
+            &mut opening,
+            &mut account,
+            self.domain.as_bytes(),
+        )
+        .map_err(|__cause| {
+            crate::cause::emit(
+                file!(),
+                line!(),
+                "Error::Encoding",
+                Error::Encoding,
+                &__cause,
+            )
+        })
     }
 
     /// Mint the one-shot account-key signer for exactly `digest`. Crate-private: only
@@ -164,9 +190,34 @@ impl Drop for IdentityRoots {
             .for_each(Zeroize::zeroize);
         self.balance_seed.zeroize();
         self.balance_sealing_key.zeroize();
+        self.balance_state_key.zeroize();
+        self.balance_opening_keys
+            .iter_mut()
+            .for_each(Zeroize::zeroize);
     }
 }
 crate::lineage::redacted!(IdentityRoots);
+
+/// Class R (K1 H3): the key under `label` of the current epoch `root`, and the
+/// opening-only keys, newest first: each predecessor epoch's key, then `legacy` (the
+/// identity-derived key that sealed before S4). A rotation removing a device thus
+/// moves every later seal out of its reach, while older state keeps opening.
+fn epoch_keys(
+    root: &Secret,
+    history: &[(u64, Secret)],
+    label: &[u8],
+    domain: &str,
+    legacy: Secret,
+) -> Result<(Secret, Vec<Secret>), Error> {
+    let current = expand(&PrfOutput(root.clone()), label, domain)?;
+    let mut opening = history
+        .iter()
+        .rev()
+        .map(|(_, old)| expand(&PrfOutput(old.clone()), label, domain))
+        .collect::<Result<Vec<_>, _>>()?;
+    opening.push(legacy);
+    Ok((current, opening))
+}
 
 // Kept private for legacy vector compatibility. New identities always supply the
 // retained random common root here, never an authenticator PRF. Existing labels
@@ -184,6 +235,8 @@ fn identity_roots(prf: &PrfOutput, wallet_domain: &str) -> Result<IdentityRoots,
         holder_sealing_key,
         holder_opening_keys: Vec::new(),
         balance_seed,
+        balance_state_key: balance_sealing_key.clone(),
+        balance_opening_keys: Vec::new(),
         balance_sealing_key,
     })
 }
@@ -294,12 +347,33 @@ pub(crate) fn sign_device_join_restored(
     )
 }
 
+/// The identity-derived Profile Envelope storage key. Since K1 S4 it only opens
+/// wraps made before; [`profile_storage_keys`] gives the current one.
 #[cfg(feature = "profile-envelope")]
 pub(crate) fn profile_storage_key(common: &Secret, community: &str) -> Result<Secret, Error> {
     expand(
         &PrfOutput(common.clone()),
         b"ckmg.profile-envelope-storage.v2\0",
         community,
+    )
+}
+
+/// Class R (K1 H3): the Profile Envelope storage key of the current epoch `root`,
+/// and the opening-only keys, newest first: each history root's key, then the
+/// identity-derived [`profile_storage_key`].
+#[cfg(feature = "profile-envelope")]
+pub(crate) fn profile_storage_keys(
+    common: &Secret,
+    root: &Secret,
+    history: &[(u64, Secret)],
+    community: &str,
+) -> Result<(Secret, Vec<Secret>), Error> {
+    epoch_keys(
+        root,
+        history,
+        b"ckmg.profile-envelope-storage.v3\0",
+        community,
+        profile_storage_key(common, community)?,
     )
 }
 

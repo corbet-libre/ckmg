@@ -251,12 +251,18 @@ shared!(
             assert_eq!(*epoch, 1);
         }
         #[cfg(feature = "profile-envelope")]
-        forbidden.push((
-            "profile storage",
-            passkey::profile_storage_key(material.identity.as_ref().unwrap(), COMMUNITY)
-                .unwrap()
-                .to_vec(),
-        ));
+        {
+            let (current, opening) = passkey::profile_storage_keys(
+                material.identity.as_ref().unwrap(),
+                material.root().unwrap(),
+                &material.history,
+                COMMUNITY,
+            )
+            .unwrap();
+            for key in std::iter::once(current).chain(opening) {
+                forbidden.push(("profile storage", key.to_vec()));
+            }
+        }
         for delegation in [&first, &second] {
             let bytes = delegation.to_sealed_bytes().unwrap();
             for (name, value) in &forbidden {
