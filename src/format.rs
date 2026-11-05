@@ -80,6 +80,10 @@ pub enum SigningClass {
     Profile,
     /// A delegated device key; it signs community sessions only.
     Delegate,
+    /// A remote delegation key before its delegation exists (`DelegationRequest`, A11): it
+    /// signs only the pairing possession of its own key, which the community's pairing path
+    /// requires before it registers the key (option B). Once delegated it is `Delegate`.
+    DelegateCandidate,
 }
 
 impl DeviceFormat {
@@ -138,8 +142,9 @@ impl DeviceFormat {
             Self::DeviceJoin => matches!(class, Enrollment | Provenance),
             Self::DeviceSession => matches!(class, Enrollment | Opening | Admitted | Delegate),
             // Signed only by `passkey::sign_pairing_possession`, from the unlocked opening and
-            // a typed `PairingPossession`; no raw-payload opening signer takes this format.
-            Self::PairingPossession => matches!(class, Opening),
+            // a typed `PairingPossession`; no raw-payload opening signer takes this format. A
+            // remote delegation key signs it only through `DelegationRequest::sign_possession`.
+            Self::PairingPossession => matches!(class, Opening | DelegateCandidate),
             Self::GardenSession
             | Self::PairingApproval
             | Self::AccountRequest

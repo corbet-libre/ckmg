@@ -130,60 +130,12 @@ impl DeviceDelegation {
     /// Plaintext form for the caller's sealed resume store only; seal it before it
     /// leaves memory. Versioned and length-checked.
     pub fn to_sealed_bytes(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let lineage = serde_json::to_vec(&self.lineage).map_err(|__cause| {
-            crate::cause::emit(
-                file!(),
-                line!(),
-                "Error::Encoding",
-                Error::Encoding,
-                &__cause,
-            )
-        })?;
         let mut out = Zeroizing::new(Vec::with_capacity(
-            DELEGATION_HEADER.len() + 70 + lineage.len() + self.purposes.len() * 160,
+            DELEGATION_HEADER.len() + 70 + self.purposes.len() * 160,
         ));
         out.extend_from_slice(DELEGATION_HEADER);
         out.extend_from_slice(self.device.as_slice());
-        out.extend_from_slice(self.store.secret().as_slice());
-        out.extend_from_slice(
-            &u32::try_from(lineage.len())
-                .map_err(|__cause| {
-                    crate::cause::emit(file!(), line!(), "Error::Limit", Error::Limit, &__cause)
-                })?
-                .to_le_bytes(),
-        );
-        out.extend_from_slice(&lineage);
-        out.extend_from_slice(
-            &u16::try_from(self.purposes.len())
-                .map_err(|__cause| {
-                    crate::cause::emit(file!(), line!(), "Error::Limit", Error::Limit, &__cause)
-                })?
-                .to_le_bytes(),
-        );
-        for entry in &self.purposes {
-            let purpose = serde_json::to_vec(&entry.purpose).map_err(|__cause| {
-                crate::cause::emit(
-                    file!(),
-                    line!(),
-                    "Error::Encoding",
-                    Error::Encoding,
-                    &__cause,
-                )
-            })?;
-            out.extend_from_slice(
-                &u16::try_from(purpose.len())
-                    .map_err(|__cause| {
-                        crate::cause::emit(file!(), line!(), "Error::Limit", Error::Limit, &__cause)
-                    })?
-                    .to_le_bytes(),
-            );
-            out.extend_from_slice(&purpose);
-            out.extend_from_slice(entry.signing.as_slice());
-            out.extend_from_slice(entry.encryption.as_slice());
-        }
-        if out.len() > MAX_CHECKPOINT_BYTES {
-            return Err(Error::Limit);
-        }
+        encode_material(&mut out, &self.store, &self.lineage, &self.purposes)?;
         Ok(out)
     }
 
@@ -200,6 +152,16 @@ impl DeviceDelegation {
                 .ok_or(Error::Encoding)?,
         );
         let device = keyring::secret(input.take(32)?)?;
+        Self::from_material(device, input.0)
+    }
+
+    /// A delegation from its key and [`encode_material`] bytes (everything but the key),
+    /// with the same refusals as [`Self::from_sealed_bytes`].
+    pub(super) fn from_material(device: Secret, material: &[u8]) -> Result<Self, Error> {
+        if material.len() > MAX_CHECKPOINT_BYTES {
+            return Err(Error::Limit);
+        }
+        let mut input = Reader(material);
         let store = passkey::StoreCipher::from_secret(keyring::secret(input.take(32)?)?);
         let length = u32::from_le_bytes(input.array()?) as usize;
         let lineage: Lineage = serde_json::from_slice(input.take(length)?).map_err(|__cause| {
@@ -291,6 +253,76 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Everything of a delegation but its key, appended to `out`: the granted epoch's Store
+/// cipher, the root-signed lineage and the member-purpose secrets. The resume form prefixes
+/// the key; the remote form (A11) seals these bytes to the delegated device, which holds
+/// the key itself. `out` as a whole stays within `MAX_CHECKPOINT_BYTES`.
+pub(super) fn encode_material(
+    out: &mut Zeroizing<Vec<u8>>,
+    store: &passkey::StoreCipher,
+    lineage: &Lineage,
+    purposes: &[DelegatedPurpose],
+) -> Result<(), Error> {
+    let lineage = serde_json::to_vec(lineage).map_err(|__cause| {
+        crate::cause::emit(
+            file!(),
+            line!(),
+            "Error::Encoding",
+            Error::Encoding,
+            &__cause,
+        )
+    })?;
+    out.extend_from_slice(store.secret().as_slice());
+    out.extend_from_slice(
+        &u32::try_from(lineage.len())
+            .map_err(|__cause| {
+                crate::cause::emit(file!(), line!(), "Error::Limit", Error::Limit, &__cause)
+            })?
+            .to_le_bytes(),
+    );
+    out.extend_from_slice(&lineage);
+    out.extend_from_slice(
+        &u16::try_from(purposes.len())
+            .map_err(|__cause| {
+                crate::cause::emit(file!(), line!(), "Error::Limit", Error::Limit, &__cause)
+            })?
+            .to_le_bytes(),
+    );
+    for entry in purposes {
+        let purpose = serde_json::to_vec(&entry.purpose).map_err(|__cause| {
+            crate::cause::emit(
+                file!(),
+                line!(),
+                "Error::Encoding",
+                Error::Encoding,
+                &__cause,
+            )
+        })?;
+        out.extend_from_slice(
+            &u16::try_from(purpose.len())
+                .map_err(|__cause| {
+                    crate::cause::emit(file!(), line!(), "Error::Limit", Error::Limit, &__cause)
+                })?
+                .to_le_bytes(),
+        );
+        out.extend_from_slice(&purpose);
+        out.extend_from_slice(entry.signing.as_slice());
+        out.extend_from_slice(entry.encryption.as_slice());
+    }
+    if out.len() > MAX_CHECKPOINT_BYTES {
+        return Err(Error::Limit);
+    }
+    Ok(())
+}
+
+/// An uncommitted delegation revision and the custody it grants.
+pub(super) struct Enrolled {
+    pub(super) candidate: Open,
+    pub(super) lineage: Lineage,
+    pub(super) store: passkey::StoreCipher,
+    pub(super) purposes: Vec<DelegatedPurpose>,
+}
+
 /// Internal namespaces (compound recovery records, transport identities) are never
 /// delegated or derived in Delegated custody, whatever their scope.
 fn reserved(purpose: &Purpose) -> bool {
@@ -300,7 +332,7 @@ fn reserved(purpose: &Purpose) -> bool {
 /// The closed purpose list: bounded, valid, member scope, no reserved purpose, no
 /// duplicate. Device-scope purposes are never delegated; they derive from the
 /// delegation key itself.
-fn checked_purposes(purposes: &[Purpose]) -> Result<Vec<Purpose>, Error> {
+pub(super) fn checked_purposes(purposes: &[Purpose]) -> Result<Vec<Purpose>, Error> {
     if purposes.len() > MAX_DELEGATED_PURPOSES {
         return Err(Error::Limit);
     }
@@ -368,6 +400,35 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
         let device = vld0::random_secret(&mut self.entropy)?;
         let public = vld0::public_key(&device);
         let statement = digest(STATEMENT_DOMAIN, &(public, &purposes))?;
+        let enrolled = self
+            .delegate_revision(public, None, statement, &purposes, evidence)
+            .await?;
+        let receipt = self
+            .commit_delegate(enrolled.candidate, &enrolled.lineage)
+            .await?;
+        Ok((
+            receipt,
+            DeviceDelegation {
+                lineage: enrolled.lineage,
+                device,
+                store: enrolled.store,
+                purposes: enrolled.purposes,
+            },
+        ))
+    }
+
+    /// The uncommitted root-signed revision + 1 that lists `public` in `lineage.delegates`
+    /// (and drops the delegate `replaces`, a re-delegation), plus the granted epoch's Store
+    /// cipher and the secrets of the already checked `purposes`. Authorized under
+    /// `Action::DelegateDevice` for `public` and `statement`; nothing is committed here.
+    pub(super) async fn delegate_revision(
+        &mut self,
+        public: PublicKey,
+        replaces: Option<PublicKey>,
+        statement: [u8; 32],
+        purposes: &[Purpose],
+        evidence: &[u8],
+    ) -> Result<Enrolled, Error> {
         self.authorize(
             Action::DelegateDevice,
             Some(public),
@@ -381,13 +442,19 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
         if previous.version != 2
             || previous.devices.contains(&public)
             || previous.delegates.contains(&public)
+            || replaces.is_some_and(|old| old == public || previous.devices.contains(&old))
         {
             return Err(Error::Unauthorized);
         }
-        if previous.delegates.len() >= MAX_DEVICES {
+        let lineage = &mut candidate.metadata.lineage;
+        // Re-delegation: the replaced delegate leaves the lineage in this same revision, so
+        // the peer-side listing follows the registry, where the ceremony revokes it.
+        if let Some(old) = replaces {
+            lineage.delegates.retain(|delegate| *delegate != old);
+        }
+        if lineage.delegates.len() >= MAX_DEVICES {
             return Err(Error::Limit);
         }
-        let lineage = &mut candidate.metadata.lineage;
         lineage.revision = lineage.revision.checked_add(1).ok_or(Error::Limit)?;
         // A delegate, never a device: rotation seals root and identity to `devices` only.
         lineage.delegates.push(public);
@@ -406,22 +473,28 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
+        Ok(Enrolled {
+            candidate,
+            lineage,
+            store,
+            purposes: secrets,
+        })
+    }
+
+    /// Commit a [`Self::delegate_revision`] candidate; the receipt is published and
+    /// acknowledged as usual.
+    pub(super) async fn commit_delegate(
+        &mut self,
+        candidate: Open,
+        lineage: &Lineage,
+    ) -> Result<Receipt, Error> {
         let expected = candidate.stamp;
         self.prepare(
             candidate,
             Some(expected),
             Some(Change::DeviceDelegated(lineage.clone())),
         )?;
-        let receipt = self.commit().await?.ok_or(Error::Crypto)?;
-        Ok((
-            receipt,
-            DeviceDelegation {
-                lineage,
-                device,
-                store,
-                purposes: secrets,
-            },
-        ))
+        self.commit().await?.ok_or(Error::Crypto)
     }
 
     /// Open read-only delegated custody ([`State::Delegated`]). It permits only the

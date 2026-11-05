@@ -722,13 +722,14 @@ shared!(wallet_birth_formats_are_refused_outside_the_wallet_scope, {
     }
 });
 
-const ALL_CLASSES: [SigningClass; 6] = [
+const ALL_CLASSES: [SigningClass; 7] = [
     SigningClass::Enrollment,
     SigningClass::Opening,
     SigningClass::Provenance,
     SigningClass::Admitted,
     SigningClass::Profile,
     SigningClass::Delegate,
+    SigningClass::DelegateCandidate,
 ];
 
 #[test]

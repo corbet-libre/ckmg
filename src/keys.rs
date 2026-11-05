@@ -20,6 +20,7 @@ mod enrollment;
 mod ephemeral;
 mod genesis;
 mod inspection;
+mod remote_delegation;
 mod transport;
 
 enum CurrentCheck<'a> {
@@ -42,6 +43,7 @@ pub use inspection::{
     CompletionIntent, InitialCheckpointProvenance, InitialLineageReader, LineageReadCapability,
     LineageReadCustody, PendingCompletion, PendingCreation, ProvisionalLineage, inspect_checkpoint,
 };
+pub use remote_delegation::{DelegationOffer, DelegationRequest, SealedDelegation};
 pub use transport::TransportSession;
 
 const CHECKPOINT_HEADER: &[u8] = b"ckmg.checkpoint.v1\0";

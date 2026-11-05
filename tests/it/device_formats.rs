@@ -350,8 +350,23 @@ fn delegate_class_signs_only_the_device_session() {
     }
 }
 
+/// A remote delegation key before its delegation exists (A11) signs the pairing possession of
+/// its own key and nothing else; once delegated it is the `Delegate` class above.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn delegate_candidate_class_signs_only_the_pairing_possession() {
+    for format in DeviceFormat::ALL {
+        assert_eq!(
+            format.allowed(SigningClass::DelegateCandidate),
+            format == DeviceFormat::PairingPossession,
+            "{format:?}"
+        );
+    }
+}
+
 /// The pairing formats: the approval is exact-admitted (Admitted only), the possession is signed
-/// only by the typed opening signer (Opening only); each message is led by exactly its tag and
+/// only by the typed opening signer (Opening) and the typed remote delegation candidate
+/// (DelegateCandidate); each message is led by exactly its tag and
 /// the signatures are valid for no other format.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -385,6 +400,8 @@ fn pairing_formats_belong_to_their_one_class() {
             assert!(!DeviceFormat::PairingPossession.allowed(class), "{class:?}");
         }
         assert!(DeviceFormat::PairingPossession.allowed(SigningClass::Opening));
+        assert!(DeviceFormat::PairingPossession.allowed(SigningClass::DelegateCandidate));
+        assert!(!DeviceFormat::PairingApproval.allowed(SigningClass::DelegateCandidate));
 
         let digest = [7u8; 32];
         let approval = PairingApproval::new("a", &digest).unwrap();
