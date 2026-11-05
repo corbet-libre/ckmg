@@ -479,3 +479,58 @@ fn pairing_formats_belong_to_their_one_class() {
         assert!(PairingPossession::new("a", PairingStep::Add, "", device.value()).is_err());
     });
 }
+
+/// A13: the wallet session renewal signature is a known answer, computed independently (Python
+/// `cryptography`: HKDF-SHA256 salt `ckmg.passkey-prf.v1`, info `ckmg.device-lineage-seed.v1\0`
+/// || "wallet" over PRF `[1; 32]`, then Ed25519 over the tagged message). K is
+/// `device(prf(1), "wallet")`; the payload is cvld's `wallet_message` minus its tag for host
+/// "wallet.example.test", account `[1; 16]`, family `[2; 32]`, nonce `[3; 32]` and issued
+/// `1_800_000_000`.
+const WALLET_SESSION_KEY: &str = "c8b10a3b981b2420770084f976ce828ee0d400e11df9ed11da7f2d1f24003b8f";
+const WALLET_SESSION_KAT: &str = "2afa9ef027144f4e50bfdcf552b04a9dfddb8430b9bc6db807bad5b01781c4f9c0256ae6fb6687ee16512dc57b5b309875534e43465273f05398ecd2ecb7f10e";
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn wallet_session_signature_is_a_known_answer_of_the_wallet_key_only() {
+    assert_eq!(
+        DeviceFormat::WalletSession.tag(),
+        b"cvld.wallet-session.v1\0"
+    );
+    let host = "wallet.example.test";
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&(host.len() as u16).to_be_bytes());
+    payload.extend_from_slice(host.as_bytes());
+    payload.extend_from_slice(&[1; 16]);
+    payload.extend_from_slice(&[2; 32]);
+    payload.extend_from_slice(&[3; 32]);
+    payload.extend_from_slice(&1_800_000_000u64.to_be_bytes());
+    let key = passkey::device_public_key(&prf(1), "wallet").unwrap();
+    assert_eq!(hex(key.value()), WALLET_SESSION_KEY);
+    let signature = passkey::sign_wallet_session(&prf(1), &payload).unwrap();
+    assert_eq!(hex(&signature), WALLET_SESSION_KAT);
+    // The retained K (no PRF) answers the same.
+    let retained = passkey::WalletSessionKey::new(&prf(1)).unwrap();
+    assert_eq!(retained.public_key(), key);
+    assert_eq!(retained.sign(&payload).unwrap(), signature);
+    let message = [DeviceFormat::WalletSession.tag(), &payload].concat();
+    assert_eq!(
+        DeviceFormat::of(&message),
+        Some(DeviceFormat::WalletSession)
+    );
+    verify_ed25519(key.value(), &message, &signature).unwrap();
+    // Only the unlocked wallet opening signs it: no other class, and no community's key.
+    for class in [
+        SigningClass::Enrollment,
+        SigningClass::Admitted,
+        SigningClass::Provenance,
+        SigningClass::Profile,
+        SigningClass::Delegate,
+    ] {
+        assert!(!DeviceFormat::WalletSession.allowed(class), "{class:?}");
+    }
+    assert!(DeviceFormat::WalletSession.allowed(SigningClass::Opening));
+    // The same payload under the community session tag is another signature by another key.
+    let community = passkey::sign_device_session(&prf(1), "a", &payload).unwrap();
+    assert!(verify_ed25519(key.value(), &message, &community).is_err());
+    assert_ne!(passkey::device_public_key(&prf(1), "a").unwrap(), key);
+}

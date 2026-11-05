@@ -28,6 +28,8 @@ pub enum DeviceFormat {
     DeviceJoin,
     /// The community's device-session message (cvld).
     DeviceSession,
+    /// The wallet session renewal by the wallet device key (cvld, A13); wallet scope only.
+    WalletSession,
     /// The garden device-session message (cvld).
     GardenSession,
     /// The pairing possession proof (cvld); reserved for the step-bound pairing signer.
@@ -88,9 +90,10 @@ pub enum SigningClass {
 
 impl DeviceFormat {
     /// Every format, for exhaustive checks.
-    pub const ALL: [DeviceFormat; 19] = [
+    pub const ALL: [DeviceFormat; 20] = [
         Self::DeviceJoin,
         Self::DeviceSession,
+        Self::WalletSession,
         Self::GardenSession,
         Self::PairingPossession,
         Self::PairingApproval,
@@ -115,6 +118,7 @@ impl DeviceFormat {
         match self {
             Self::DeviceJoin => b"cvld.device-join.v1\0",
             Self::DeviceSession => b"cvld.device-session.v1\0",
+            Self::WalletSession => b"cvld.wallet-session.v1\0",
             Self::GardenSession => b"cvld.garden-session.v1\0",
             Self::PairingPossession => b"cvld.device-pairing-possession.v1\0",
             Self::PairingApproval => b"cvld.device-pairing-approval.v1\0",
@@ -141,6 +145,8 @@ impl DeviceFormat {
         match self {
             Self::DeviceJoin => matches!(class, Enrollment | Provenance),
             Self::DeviceSession => matches!(class, Enrollment | Opening | Admitted | Delegate),
+            // Signed only from the unlocked wallet opening (`passkey::sign_wallet_session`).
+            Self::WalletSession => matches!(class, Opening),
             // Signed only by `passkey::sign_pairing_possession`, from the unlocked opening and
             // a typed `PairingPossession`; no raw-payload opening signer takes this format. A
             // remote delegation key signs it only through `DelegationRequest::sign_possession`.
@@ -168,10 +174,11 @@ impl DeviceFormat {
     }
 
     /// Whether a device key of `scope` (the lineage community, `None` when unknown) may sign
-    /// this format. The birth formats name the wallet device key `K`: wallet scope only.
+    /// this format. The birth and wallet-session formats name the wallet device key `K`: wallet
+    /// scope only.
     pub(crate) fn allowed_in(self, scope: Option<&str>) -> bool {
         match self {
-            Self::WalletBirthDevice | Self::WalletBirthPassport => {
+            Self::WalletBirthDevice | Self::WalletBirthPassport | Self::WalletSession => {
                 scope == Some(crate::keys::WALLET_COMMUNITY)
             }
             _ => true,

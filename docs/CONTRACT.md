@@ -230,6 +230,7 @@ format. The tags are the leading bytes the verifiers rebuild, so the wire is unc
 |---|---|---|
 | `DeviceJoin` | `cvld.device-join.v1\0` | Enrollment, Provenance |
 | `DeviceSession` | `cvld.device-session.v1\0` | Enrollment, Opening, Admitted, Delegate |
+| `WalletSession` | `cvld.wallet-session.v1\0` | Opening; wallet scope only (`passkey::sign_wallet_session`) |
 | `GardenSession` | `cvld.garden-session.v1\0` | Admitted |
 | `PairingPossession` | `cvld.device-pairing-possession.v1\0` | none yet (the step-bound pairing signer) |
 | `PairingApproval` | `cvld.device-pairing-approval.v1\0` | Admitted |
@@ -246,9 +247,10 @@ format. The tags are the leading bytes the verifiers rebuild, so the wire is unc
 | `WalletBirthDevice` | `cvld.wallet-birth-device.v1\0` | Enrollment, Opening; wallet scope only |
 | `WalletBirthPassport` | `cvld.wallet-birth-passport.v1\0` | Enrollment, Opening; wallet scope only |
 
-The two birth formats name the wallet device key `K`: the format check itself refuses any signing
-scope but the wallet lineage's (`UnenrolledCreation::sign_device`, `passkey::sign_device_birth`),
-and every other class (Provenance, Admitted, Profile, Delegate) refuses them.
+The two birth formats and the wallet session renewal (A13) name the wallet device key `K`: the
+format check itself refuses any signing scope but the wallet lineage's
+(`UnenrolledCreation::sign_device`, `passkey::sign_device_birth`, `passkey::sign_wallet_session`),
+and every other class refuses them (the renewal is signed from the unlocked wallet opening only).
 
 Every tag is `name T` (`T` is NUL or newline), `["name",`, or a postcard string `n name\0`
 whose one length byte `n` lies below `[`; a name is `[a-z][a-z0-9._:-]*`, so no tag

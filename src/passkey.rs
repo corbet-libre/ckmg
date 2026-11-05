@@ -275,6 +275,57 @@ pub fn sign_device_session(
     )
 }
 
+/// The wallet session renewal by the wallet device key K (A13, `DeviceFormat::WalletSession`):
+/// K = `device_seed(prf, "wallet")` signs `cvld.wallet-session.v1\0 || payload`, where the
+/// payload is cvld's `device_session::wallet_message` (or `wallet_login_message`) minus its tag:
+/// wallet host (u16 length, bytes), account (16), session family (32), nonce (32), issued (u64
+/// BE). Only the wallet derivation signs it; no community device key can, and the seed never
+/// leaves.
+pub fn sign_wallet_session(prf: &PrfOutput, payload: &[u8]) -> Result<[u8; 64], Error> {
+    WalletSessionKey::new(prf)?.sign(payload)
+}
+
+/// The wallet device key K retained by an unlocked device for silent wallet session renewal
+/// (A13): only K's seed, never the PRF output it came from, and it signs only
+/// `DeviceFormat::WalletSession` messages (the renewal and the login's proof of possession).
+/// Wiped on drop; no Debug, serialization, cloning or byte getter.
+///
+/// ```compile_fail
+/// let prf = ckmg::passkey::PrfOutput::from_bytes(&[1; 32]).unwrap();
+/// let key = ckmg::passkey::WalletSessionKey::new(&prf).unwrap();
+/// println!("{key:?}");
+/// ```
+///
+/// ```compile_fail
+/// let prf = ckmg::passkey::PrfOutput::from_bytes(&[1; 32]).unwrap();
+/// let key = ckmg::passkey::WalletSessionKey::new(&prf).unwrap();
+/// let _copy = key.clone();
+/// ```
+pub struct WalletSessionKey(Secret);
+
+impl WalletSessionKey {
+    /// Derive K from the unlocked wallet passkey's PRF output.
+    pub fn new(prf: &PrfOutput) -> Result<Self, Error> {
+        Ok(Self(device_seed(prf, crate::keys::WALLET_COMMUNITY)?))
+    }
+
+    /// K's public key: the wallet device key the wallet binds to the passkey.
+    pub fn public_key(&self) -> crate::PublicKey {
+        crate::vld0::public_key(&self.0)
+    }
+
+    /// K's signature over `cvld.wallet-session.v1\0 || payload`; no other format.
+    pub fn sign(&self, payload: &[u8]) -> Result<[u8; 64], Error> {
+        crate::format::sign_payload(
+            &self.0,
+            crate::DeviceFormat::WalletSession,
+            crate::SigningClass::Opening,
+            Some(crate::keys::WALLET_COMMUNITY),
+            payload,
+        )
+    }
+}
+
 /// The pairing guest's possession proof (`DeviceFormat::PairingPossession`) from its unlocked
 /// opening. The only input is a typed [`crate::PairingPossession`], which must name this
 /// community and exactly this opening's own device key; no other format is reachable. The
