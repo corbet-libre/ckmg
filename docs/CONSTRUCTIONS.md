@@ -141,12 +141,11 @@ floats or transport JSON text are signed. Changes require a new format version.
 | `ckmg.rotation.digest.v1\0` | complete Rotation, BLAKE3 hashed |
 | `ckmg.purpose.certificate.v1\0` | binding, epoch, device, purpose, key |
 | `ckmg.purpose.context.v1\0` | binding, epoch, device-or-null, purpose, caller context |
-| `ckmg.identity.proof.v1\0` | wallet domain, challenge bytes |
+| `ckmg.identity.proof.v1\0` | retired with `prove_possession` (K1 S4); never reuse this label |
 
 Lineage and pairing grants use the member-root signature; pairing requests and
 purpose certificates use the device signature. Rotation uses the previous root
-signature plus the new lineage's self-signature. Identity proofs use the isolated
-identity root. Owner payload signatures remain the owner's exact bytes, checked
+signature plus the new lineage's self-signature. Owner payload signatures remain the owner's exact bytes, checked
 with a separately validated purpose certificate.
 
 ## Entropy and secret lifetime
@@ -196,7 +195,9 @@ before (see the class R table below). The 32-byte result stays private to Keys a
 is transferred only into CPSD's key-bound constructor/open operation. It is never
 derived from an individual authenticator PRF. Existing identity and holder-seed
 labels/bytes are unchanged. The CPSD holder cannot receive a replacement sealing
-key from Wallet. CPSD owns its maintained AEAD and original private codecs;
+key from Wallet: Keys alone fixes its sealing key and its opening-only keys at
+construction (`HolderSeed::into_passport_holder`, cpsd
+`OpaqueHolder::from_seed_and_sealing_keys`). CPSD owns its maintained AEAD and original private codecs;
 The wallet domain is also bound immutably as CPSD authenticated context at
 construction. Wallet owns durable compound adoption of ciphertext through Storage receipts.
 
@@ -229,7 +230,9 @@ construction and salt, info `label || wallet domain` (Profile: `|| community`):
 The history roots are the checkpoint's opening-only predecessors; the last entry is the
 key that sealed before this change. Opening tries the current key first; whatever opens
 is bound to the current key, so the next seal or wrap leaves the removed device's reach
-(cpsd `OpaqueHolder::restored_by`, the cwlt Engine's opening keys, cnvl
+(the opening-only keys of cpsd `OpaqueHolder::from_seed_and_sealing_keys`, which
+`HolderSeed::into_passport_holder` passes on every Wallet restore and save, the cwlt
+Engine's opening keys, cnvl
 `Custodian::with_predecessors`). Nothing seals under an opening key. The account-key
 capsule keeps `ckmg.wallet-balance-seal.v1` (class S): it guards a stable scalar that is
 committed in the accepted account record, so resealing gains nothing. What a removed
