@@ -1268,7 +1268,7 @@ dependencies = [
 [[package]]
 name = "cdht"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cdht.git?branch=main#0e13b99c42391d87ebc00d85ce0bf40631247a41"
+source = "git+https://git.corbet.ch/corbet-libre/cdht.git?branch=main#76d78fb067a4b5318bf9c6228a29a45bb071ec1a"
 dependencies = [
  "blake3",
  "capnp",
@@ -1285,7 +1285,7 @@ dependencies = [
 [[package]]
 name = "cfbk"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cfbk.git?branch=main#5f7dec374f967412b8ffa3ddae1e5a1762b8b5a4"
+source = "git+https://git.corbet.ch/corbet-libre/cfbk.git?branch=main#9b35e9eabe345efb6b5ff05f7e1ec057073427ed"
 
 [[package]]
 name = "cfg-if"
@@ -1302,7 +1302,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 [[package]]
 name = "cfry"
 version = "0.1.0"
-source = "git+https://git.corbet.ch/corbet-libre/cfry.git?branch=main#3d2be8ebaed05fac891f2204d656d0a8c8579259"
+source = "git+https://git.corbet.ch/corbet-libre/cfry.git?branch=main#70bba882a9c3aaa4c8be3a7f02ed27a4996834ca"
 dependencies = [
  "bytes",
  "futures",
@@ -1317,7 +1317,7 @@ dependencies = [
 [[package]]
 name = "cgrd"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cgrd.git?branch=main#fe7d6864c0e114e8b13ce459aa7456affd7fc880"
+source = "git+https://git.corbet.ch/corbet-libre/cgrd.git?branch=main#3f62ae3a6a8845e77e04900d5d3382c82873a0a3"
 dependencies = [
  "bigdecimal",
  "cpns",
@@ -1513,7 +1513,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 [[package]]
 name = "cnvl"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cnvl.git?branch=main#ae85ec3632564860644f908c6247db2a1b59f8ad"
+source = "git+https://git.corbet.ch/corbet-libre/cnvl.git?branch=main#02a2ad9c18d6a12f71d556a573e92f4cfbf75f76"
 dependencies = [
  "cgrd",
  "chacha20poly1305",
@@ -1673,7 +1673,7 @@ dependencies = [
 [[package]]
 name = "cpns"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cpns.git?branch=main#ca0c981029a26148cd930ffd39fe5be2f842173a"
+source = "git+https://git.corbet.ch/corbet-libre/cpns.git?branch=main#3c492804d6507dbb61fb055bf1751412177444ed"
 dependencies = [
  "getrandom 0.4.3",
  "sha2 0.11.1",
@@ -1684,7 +1684,7 @@ dependencies = [
 [[package]]
 name = "cpsd"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cpsd.git?branch=main#321233d80d1e68a3969495b9224616816bd31cd0"
+source = "git+https://git.corbet.ch/corbet-libre/cpsd.git?branch=main#66ce30c0782ec4d15550d9ebb182ee9854281515"
 dependencies = [
  "ark-bls12-381",
  "ark-ec 0.4.2",
@@ -1732,7 +1732,7 @@ dependencies = [
 [[package]]
 name = "crbk"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/crbk.git?branch=main#e60ba0cec606690beca5525c85c234cfd5ecdad2"
+source = "git+https://git.corbet.ch/corbet-libre/crbk.git?branch=main#3e4fdae8857f6e9b44df5e1eb0ab1973c32060a4"
 dependencies = [
  "czkp",
  "semver",
@@ -1851,7 +1851,7 @@ dependencies = [
 [[package]]
 name = "csgn"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/csgn.git?branch=main#bb79c367b2878949d8ae6739fcc4709490212824"
+source = "git+https://git.corbet.ch/corbet-libre/csgn.git?branch=main#e33d6c943d83328ee91f7804d833c9d3be3ac4cf"
 dependencies = [
  "ciborium-ll",
  "coset",
@@ -1864,7 +1864,7 @@ dependencies = [
 [[package]]
 name = "cshm"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cshm.git?branch=main#65f75befc8e4136eb10d01eddfae1e0ca07fbc0f"
+source = "git+https://git.corbet.ch/corbet-libre/cshm.git?branch=main#88abc98d9a56fac5e2e50eb87a070e56f905edb5"
 dependencies = [
  "bigdecimal",
  "jsonschema",
@@ -1896,7 +1896,7 @@ dependencies = [
 [[package]]
 name = "ctrn"
 version = "0.1.0"
-source = "git+https://git.corbet.ch/corbet-libre/ctrn.git?branch=main#afa3908c9653235ac7f156813056f22a8741ca30"
+source = "git+https://git.corbet.ch/corbet-libre/ctrn.git?branch=main#0466cd13b2bf2e2ebc89e9877d1aff90a5ae65cd"
 dependencies = [
  "arti-client",
  "async-trait",
@@ -1983,7 +1983,7 @@ dependencies = [
 [[package]]
 name = "cvch"
 version = "0.2.1"
-source = "git+https://git.corbet.ch/corbet-libre/cvch.git?branch=main#e2a915fa2de172a831266f233dba4f8347acee21"
+source = "git+https://git.corbet.ch/corbet-libre/cvch.git?branch=main#d8a6b59d3d839c55b9557f44a7534b4e37168674"
 dependencies = [
  "cfbk",
  "csgn",
@@ -2002,7 +2002,7 @@ dependencies = [
 [[package]]
 name = "cvln"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cvln.git?branch=main#0bb3912c71f7ab8bb46145bdaac7e67abf891ef4"
+source = "git+https://git.corbet.ch/corbet-libre/cvln.git?branch=main#2fbf97229c452daac82a5421987c283ed7e58078"
 dependencies = [
  "flume",
  "parking_lot",
@@ -2013,7 +2013,7 @@ dependencies = [
 [[package]]
 name = "cwlt-engine"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/cwlt.git?branch=main#7fe29c30af478fb178e012a5d9da1ecbac1ad06c"
+source = "git+https://git.corbet.ch/corbet-libre/cwlt.git?branch=main#3375ba17a7e22b07c41d9cfefdcd0787729c721e"
 dependencies = [
  "acvm",
  "barretenberg-rs",
@@ -2039,7 +2039,7 @@ dependencies = [
 [[package]]
 name = "czkp"
 version = "0.0.0"
-source = "git+https://git.corbet.ch/corbet-libre/czkp.git?branch=main#ebf2ef7e376c6e350d501a5c6f21a3f6150f126b"
+source = "git+https://git.corbet.ch/corbet-libre/czkp.git?branch=main#34e740f022ca585fd3f75237fbf375c391bfadeb"
 dependencies = [
  "ark-bn254",
  "ark-ff 0.6.0",
@@ -2331,7 +2331,7 @@ checksum = "ba91f619216e76a5eb2515783f7ec2e271938b51aadac592f4930517f4626863"
 dependencies = [
  "heck",
  "indexmap 2.14.2",
- "itertools 0.10.5",
+ "itertools 0.15.0",
  "proc-macro-crate",
  "proc-macro2",
  "quote",
@@ -2447,7 +2447,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2798,7 +2798,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4812,7 +4812,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5633,7 +5633,7 @@ dependencies = [
  "derive-deftly",
  "libc",
  "paste",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6179,7 +6179,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7130,7 +7130,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8835,7 +8835,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "veilid-core"
 version = "0.5.8"
-source = "git+https://gitlab.com/veilid/veilid.git?branch=main#cf45056c3aefee43d9fe12ddaddb74a1a512b023"
+source = "git+https://gitlab.com/veilid/veilid.git?branch=main#0ec4c66b74c44a53eb7365f0ec3140184c45e1e3"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -8895,7 +8895,7 @@ dependencies = [
 [[package]]
 name = "veilid-core-optimized"
 version = "0.5.8"
-source = "git+https://gitlab.com/veilid/veilid.git?branch=main#cf45056c3aefee43d9fe12ddaddb74a1a512b023"
+source = "git+https://gitlab.com/veilid/veilid.git?branch=main#0ec4c66b74c44a53eb7365f0ec3140184c45e1e3"
 dependencies = [
  "argon2",
  "blake2 0.11.0",
@@ -8924,7 +8924,7 @@ dependencies = [
 [[package]]
 name = "veilid-tools"
 version = "0.5.8"
-source = "git+https://gitlab.com/veilid/veilid.git?branch=main#cf45056c3aefee43d9fe12ddaddb74a1a512b023"
+source = "git+https://gitlab.com/veilid/veilid.git?branch=main#0ec4c66b74c44a53eb7365f0ec3140184c45e1e3"
 dependencies = [
  "android_logger",
  "async-lock",
@@ -9203,7 +9203,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
