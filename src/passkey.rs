@@ -210,11 +210,11 @@ fn epoch_keys(
     legacy: Secret,
 ) -> Result<(Secret, Vec<Secret>), Error> {
     let current = expand(&PrfOutput(root.clone()), label, domain)?;
-    let mut opening = history
-        .iter()
-        .rev()
-        .map(|(_, old)| expand(&PrfOutput(old.clone()), label, domain))
-        .collect::<Result<Vec<_>, _>>()?;
+    // Sized once: a reallocation would free an unwiped copy of the derived keys.
+    let mut opening = Vec::with_capacity(history.len() + 1);
+    for (_, old) in history.iter().rev() {
+        opening.push(expand(&PrfOutput(old.clone()), label, domain)?);
+    }
     opening.push(legacy);
     Ok((current, opening))
 }
@@ -423,56 +423,50 @@ impl HolderSeed<'_> {
     /// Initialize the existing opaque holder, consuming the capability without
     /// exposing the seed. This produces no credential or membership authority.
     /// Wallet must load its authenticated checkpoint and retain lifecycle custody.
-    pub fn into_passport_holder(self) -> Result<cpsd::OpaqueHolder, Error> {
-        self.holder_with(self.sealing_key)
-    }
-
-    fn holder_with(&self, sealing_key: &Secret) -> Result<cpsd::OpaqueHolder, Error> {
-        let mut seed = Zeroizing::new(**self.seed);
-        let mut key = Zeroizing::new(**sealing_key);
-        cpsd::OpaqueHolder::from_seed_and_sealing_key(&mut seed, &mut key, self.wallet_context)
-            .map_err(|__cause| {
-                crate::cause::emit(
-                    file!(),
-                    line!(),
-                    "Error::Encoding",
-                    Error::Encoding,
-                    &__cause,
-                )
-            })
-    }
-
-    /// Open the original CPSD sealed holder under freshly authorized wallet custody.
-    /// The immutable sealing key is selected only here; neither it nor a plaintext
-    /// codec escapes. Wallet must still reconcile its actual compound checkpoint.
     ///
-    /// Class R: the current epoch's key first, then each predecessor epoch's key and
-    /// the legacy identity key (opening only). The returned holder always seals under
-    /// the current epoch, so the next save reseals out of a removed device's reach.
+    /// Class R (K1 H3): the holder seals under the current epoch's key only. It also
+    /// carries, opening only, each predecessor epoch's key and the legacy identity
+    /// key (newest first), so `restored` opens state sealed before a rotation or by a
+    /// pre-S4 build, and the candidate's next save reseals out of a removed device's
+    /// reach. This is the one path Wallet restore takes (cwlt `DurableHolder::open`).
+    pub fn into_passport_holder(self) -> Result<cpsd::OpaqueHolder, Error> {
+        let mut seed = Zeroizing::new(**self.seed);
+        let mut key = Zeroizing::new(**self.sealing_key);
+        let mut opening = Zeroizing::new(
+            self.opening_keys
+                .iter()
+                .map(|key| **key)
+                .collect::<Vec<_>>(),
+        );
+        cpsd::OpaqueHolder::from_seed_and_sealing_keys(
+            &mut seed,
+            &mut key,
+            &mut opening,
+            self.wallet_context,
+        )
+        .map_err(|__cause| {
+            crate::cause::emit(
+                file!(),
+                line!(),
+                "Error::Encoding",
+                Error::Encoding,
+                &__cause,
+            )
+        })
+    }
+
+    /// Open the original CPSD sealed holder under freshly authorized wallet custody:
+    /// [`Self::into_passport_holder`] and its `restored`. Neither a key nor a
+    /// plaintext codec escapes. Wallet must still reconcile its compound checkpoint.
     pub fn open_passport_holder(
         self,
         sealed: &cpsd::SealedHolder,
     ) -> Result<cpsd::OpaqueHolder, Error> {
-        let current = self.holder_with(self.sealing_key)?;
-        let mut last = match current.restored(sealed) {
-            Ok(holder) => return Ok(holder),
-            Err(cause) => cause,
-        };
-        for key in self.opening_keys {
-            // Opened by an older key, bound to the current epoch's key: the next save
-            // reseals out of a removed device's reach.
-            match current.restored_by(&self.holder_with(key)?, sealed) {
-                Ok(holder) => return Ok(holder),
-                Err(cause) => last = cause,
-            }
-        }
-        Err(crate::cause::emit(
-            file!(),
-            line!(),
-            "Error::Open",
-            Error::Open,
-            &last,
-        ))
+        self.into_passport_holder()?
+            .restored(sealed)
+            .map_err(|__cause| {
+                crate::cause::emit(file!(), line!(), "Error::Open", Error::Open, &__cause)
+            })
     }
 }
 
