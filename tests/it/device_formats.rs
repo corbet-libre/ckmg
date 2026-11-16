@@ -40,6 +40,8 @@ fn tags() -> Vec<&'static [u8]> {
 }
 
 /// A tag and what a signer answered for `tag || PAYLOAD`.
+// rustc 1.100 lint: used only by the profile-envelope test below.
+#[cfg_attr(not(feature = "profile-envelope"), allow(dead_code))]
 type Attempt = (&'static [u8], Result<[u8; 64], Error>);
 
 fn tagged(tag: &[u8]) -> Vec<u8> {

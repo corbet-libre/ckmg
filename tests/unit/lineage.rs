@@ -730,7 +730,7 @@ fn rotation_verify_rejects_foreign_revoked() {
         device: previous.devices[1],
         sealed_root: vec![0u8; 5 + 32 + 32 + 16],
     });
-    rotation.envelopes.sort_by(|a, b| a.device.cmp(&b.device));
+    rotation.envelopes.sort_by_key(|envelope| envelope.device);
     rotation.lineage.devices = devices;
     resign_lineage(&mut rotation.lineage, 0x30, 8);
     resign_rotation(&mut rotation, 0x30, 7);
@@ -748,7 +748,7 @@ fn rotation_verify_rejects_device_set_mismatch() {
         device: rotation.revoked,
         sealed_root: vec![0u8; 5 + 32 + 32 + 16],
     });
-    rotation.envelopes.sort_by(|a, b| a.device.cmp(&b.device));
+    rotation.envelopes.sort_by_key(|envelope| envelope.device);
     rotation.lineage.devices = devices;
     resign_lineage(&mut rotation.lineage, 0x30, 8);
     resign_rotation(&mut rotation, 0x30, 7);

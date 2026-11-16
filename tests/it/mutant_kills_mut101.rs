@@ -28,7 +28,7 @@ fn operation_id_as_bytes_matches_committed_bytes() {
         let guard = Guard::default();
         let mut a = machine(&store, &time, &guard, 101);
         let receipt = create(&mut a, &guard, &prf(1), &binding("a")).await;
-        let value = serde_json::to_value(&receipt.operation).unwrap();
+        let value = serde_json::to_value(receipt.operation).unwrap();
         let expected: Vec<u8> = value
             .as_array()
             .unwrap()

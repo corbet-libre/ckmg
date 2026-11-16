@@ -328,7 +328,7 @@ fn store_cipher_open_enforces_both_bounds_at_exact_limits() {
     let prf = PrfOutput::from_bytes(&[27; 32]).unwrap();
     let cipher = store_cipher(&prf, "a").unwrap();
     assert!(matches!(
-        cipher.open(&vec![0u8; 4097], &vec![0u8; 50]),
+        cipher.open(&vec![0u8; 4097], &[0u8; 50]),
         Err(Error::Limit)
     ));
     assert!(matches!(

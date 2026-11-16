@@ -650,7 +650,7 @@ shared!(created_shape_refuses_each_condition_alone, {
         nonce: [0; 32],
         issued_at: 1000,
         expires_at: 1300,
-        proof: receipt.attestation.as_ref().unwrap().signature.clone(),
+        proof: receipt.attestation.as_ref().unwrap().signature,
     });
     assert_eq!(
         check_created(&pairing, &material, &receipt).err(),
