@@ -12,6 +12,14 @@ use super::*;
 pub struct EphemeralTransport {
     node: Option<Secret>,
     onion: Option<Secret>,
+    // rustc 1.100 lint: read only by the native or browser Tor initializer of this build.
+    #[cfg_attr(
+        not(any(
+            all(feature = "native-tor", not(target_arch = "wasm32")),
+            all(feature = "browser-tor", target_arch = "wasm32")
+        )),
+        allow(dead_code)
+    )]
     label: String,
     #[cfg(all(feature = "native-tor", not(target_arch = "wasm32")))]
     native: crate::native_tor::Custody,

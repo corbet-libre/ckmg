@@ -57,6 +57,11 @@ impl PrfOutput {
 /// The holder seed stays private. Wallet consumes a separately borrowed seed
 /// capability; Keys owns no Wallet engine, session, or installed passport.
 pub struct IdentityRoots {
+    // rustc 1.100 lint: read only by the passport and wallet-engine derivations.
+    #[cfg_attr(
+        not(any(feature = "passport", feature = "wallet-engine")),
+        allow(dead_code)
+    )]
     domain: String,
     identity: Secret,
     // Reserved for the upstream holder engine, never exposed as bytes or an RNG.

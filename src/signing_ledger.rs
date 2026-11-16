@@ -205,6 +205,8 @@ impl AccountLedger {
     }
 
     /// Hold the first digest of a slot and phase; the same digest again changes nothing.
+    // rustc 1.100 lint: called only by the wallet-engine account signing (and the tests).
+    #[cfg_attr(not(any(test, feature = "wallet-engine")), allow(dead_code))]
     pub(crate) fn insert(
         &mut self,
         slot: [u8; 32],

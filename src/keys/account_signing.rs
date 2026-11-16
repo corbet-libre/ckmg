@@ -3,6 +3,8 @@
 use super::*;
 #[cfg(feature = "wallet-engine")]
 use crate::wallet_engine::account_key::SealedAccountKey;
+// rustc 1.100 lint: `SigningPhase` is used only by the wallet-engine signing below.
+#[cfg_attr(not(feature = "wallet-engine"), allow(unused_imports))]
 use crate::{SigningLedger, SigningPhase};
 
 impl<S: SecureStore, C: Clock, E: Entropy, A: Authority> Keys<S, C, E, A> {
