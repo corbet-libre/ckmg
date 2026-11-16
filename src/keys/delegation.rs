@@ -439,10 +439,12 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
         self.writable()?;
         let mut candidate = self.loaded()?.clone();
         let previous = &candidate.metadata.lineage;
+        // A re-delegation replaces a CURRENT delegate only: never a device (delegates are
+        // disjoint from devices), never the new key, never an unlisted or removed key.
         if previous.version != 2
             || previous.devices.contains(&public)
             || previous.delegates.contains(&public)
-            || replaces.is_some_and(|old| old == public || previous.devices.contains(&old))
+            || replaces.is_some_and(|old| !previous.delegates.contains(&old))
         {
             return Err(Error::Unauthorized);
         }

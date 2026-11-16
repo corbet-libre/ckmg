@@ -91,10 +91,11 @@ pub struct SealedDelegation {
     pub sealed: Vec<u8>,
 }
 
-/// The delegated device's side of a remote delegation: `K_d` and the one-time HPKE key, both
-/// from this device's entropy (never derived from a PRF). It signs only the pairing
-/// possession of `K_d` (class `DelegateCandidate`) and opens only material sealed to its own
-/// offer.
+/// The delegated device's side of a remote delegation in ONE community: `K_d` and the one-time
+/// HPKE key, both from this device's entropy (never derived from a PRF). It signs only the
+/// pairing possession of `K_d` (class `DelegateCandidate`) for its own community and opens only
+/// material of that community sealed to its own offer, so one `K_d` never serves (and links)
+/// two memberships. The community stays local: the offer does not carry it.
 ///
 /// No `Clone`, `Debug` or serde; secrets are wiped on drop.
 ///
@@ -110,16 +111,23 @@ pub struct SealedDelegation {
 pub struct DelegationRequest {
     device: Secret,
     recipient: Secret,
+    community: String,
     replaces: Option<PublicKey>,
 }
 
 impl DelegationRequest {
-    /// A fresh request; `replaces` is this device's current delegation key in the same
-    /// community when it is delegated again.
-    pub fn new(entropy: &mut impl Entropy, replaces: Option<PublicKey>) -> Result<Self, Error> {
+    /// A fresh request for `community`; `replaces` is this device's current delegation key
+    /// there when it is delegated again.
+    pub fn new(
+        entropy: &mut impl Entropy,
+        community: &str,
+        replaces: Option<PublicKey>,
+    ) -> Result<Self, Error> {
+        crate::pairing::check_name(community)?;
         let request = Self {
             device: vld0::random_secret(entropy)?,
             recipient: vld0::random_secret(entropy)?,
+            community: community.to_owned(),
             replaces,
         };
         request.offer().check()?;
@@ -137,13 +145,16 @@ impl DelegationRequest {
     }
 
     /// `K_d`'s pairing possession proof (`DeviceFormat::PairingPossession`, class
-    /// `DelegateCandidate`): the typed message must name exactly this delegation key. It grants
-    /// nothing alone; the community requires the host-approved PENDING row of the same key.
+    /// `DelegateCandidate`): the typed message must name exactly this delegation key and this
+    /// request's community. It grants nothing alone; the community requires the host-approved
+    /// PENDING row of the same key.
     pub fn sign_possession(
         &self,
         possession: &crate::PairingPossession<'_>,
     ) -> Result<[u8; 64], Error> {
-        if possession.device() != vld0::public_key(&self.device).value() {
+        if possession.community() != self.community
+            || possession.device() != vld0::public_key(&self.device).value()
+        {
             return Err(Error::Unauthorized);
         }
         crate::format::sign_payload(
@@ -157,8 +168,9 @@ impl DelegationRequest {
 
     /// Open material sealed to this request into the delegation. Refuses a wrong version,
     /// anything not sealed to exactly this offer, a lineage that does not verify or does not
-    /// list `K_d` as a delegate, `K_d` listed as a full device, a replaced delegate still
-    /// listed, and every purpose list `delegate_device` would refuse.
+    /// list `K_d` as a delegate, a lineage of another community, `K_d` listed as a full
+    /// device, a replaced delegate still listed, and every purpose list `delegate_device`
+    /// would refuse.
     pub fn open(&self, sealed: &SealedDelegation) -> Result<DeviceDelegation, Error> {
         if sealed.version != SEALED_VERSION {
             return Err(Error::Encoding);
@@ -173,7 +185,8 @@ impl DelegationRequest {
             .ok_or(Error::Encoding)?;
         let delegation = DeviceDelegation::from_material(self.device.clone(), material)?;
         let lineage = delegation.lineage();
-        if lineage.devices.contains(&offer.device)
+        if lineage.binding.community() != self.community
+            || lineage.devices.contains(&offer.device)
             || offer
                 .replaces
                 .is_some_and(|old| lineage.delegates.contains(&old))
@@ -186,7 +199,8 @@ impl DelegationRequest {
 
 impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
     /// Delegate to a REMOTE device (D3): enrol the offer's `K_d` in `lineage.delegates` by a
-    /// root-signed revision + 1 (dropping the delegate it replaces) and seal the granted
+    /// root-signed revision + 1 (dropping the delegate it replaces, which must be a current
+    /// delegate; any other key is refused) and seal the granted
     /// custody to the offer's recipient key. The same preconditions as
     /// [`Self::delegate_device`]: PRF-unlocked Authorized custody, no pending output, fresh
     /// `Action::DelegateDevice` authority over a statement that also names the recipient and

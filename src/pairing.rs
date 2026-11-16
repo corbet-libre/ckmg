@@ -21,7 +21,7 @@ impl PairingStep {
     }
 }
 
-fn check_name(value: &str) -> Result<(), Error> {
+pub(crate) fn check_name(value: &str) -> Result<(), Error> {
     if value.is_empty() || value.len() > usize::from(u16::MAX) {
         return Err(Error::Encoding);
     }

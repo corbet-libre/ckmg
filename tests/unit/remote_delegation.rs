@@ -104,6 +104,10 @@ struct Wallet {
 
 impl Wallet {
     async fn new() -> Self {
+        Self::in_community(COMMUNITY).await
+    }
+
+    async fn in_community(community: &str) -> Self {
         let prf = PrfOutput::from_bytes(&[43; 32]).unwrap();
         let time = Time(Rc::new(Cell::new(1000)));
         let current = Current::default();
@@ -116,7 +120,7 @@ impl Wallet {
         let receipt = keys
             .create_scope(
                 &prf,
-                Binding::new(COMMUNITY, "member").unwrap(),
+                Binding::new(community, "member").unwrap(),
                 DeviceInfo::new("wallet", b"credential").unwrap(),
                 b"registration",
             )
@@ -169,7 +173,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 fn cli(replaces: Option<PublicKey>) -> DelegationRequest {
-    DelegationRequest::new(&mut crate::SystemEntropy, replaces).unwrap()
+    DelegationRequest::new(&mut crate::SystemEntropy, COMMUNITY, replaces).unwrap()
 }
 
 macro_rules! shared {
@@ -239,6 +243,7 @@ shared!(
         let swapped = DelegationRequest {
             device: vld0::random_secret(&mut crate::SystemEntropy).unwrap(),
             recipient: request.recipient.clone(),
+            community: COMMUNITY.into(),
             replaces: None,
         };
         assert_eq!(swapped.open(&sealed).err(), Some(Error::Open));
@@ -456,9 +461,9 @@ shared!(
     }
 );
 
-/// Q2 (decided 2026-11-05): a delegation revision changes exactly one delegate over exactly
-/// the lineage it extends: one added (optionally replacing one), or one removed; never a
-/// device, the root, the epoch or the identity; never over a stale base.
+// Q2 (decided 2026-11-05): a delegation revision changes exactly one delegate over exactly
+// the lineage it extends: one added (optionally replacing one), or one removed; never a
+// device, the root, the epoch or the identity; never over a stale base.
 shared!(
     a_delegation_revision_changes_one_delegate_and_never_a_device_or_the_root,
     {
@@ -527,8 +532,8 @@ shared!(
     }
 );
 
-/// A pure delegate removal (Q2): only a listed delegate, never a device or an unlisted key,
-/// and only under the ceremony evidence.
+// A pure delegate removal (Q2): only a listed delegate, never a device or an unlisted key,
+// and only under the ceremony evidence.
 shared!(a_pure_delegate_removal_refuses_devices_and_unlisted_keys, {
     let mut w = Wallet::new().await;
     let device = w.keys.lineage().await.unwrap().devices[0];
@@ -554,8 +559,8 @@ shared!(a_pure_delegate_removal_refuses_devices_and_unlisted_keys, {
     );
 });
 
-/// The next lineage record of a re-delegation and of a pure removal is prepared like any
-/// other revision (Q2: the replaced or removed delegate leaves `delegates`).
+// The next lineage record of a re-delegation and of a pure removal is prepared like any
+// other revision (Q2: the replaced or removed delegate leaves `delegates`).
 shared!(
     the_revision_record_of_a_re_delegation_or_a_removal_is_prepared,
     {
@@ -591,3 +596,57 @@ shared!(
         );
     }
 );
+
+// Review a11 F6: a re-delegation replaces only a CURRENT delegate of the lineage. A key that
+// is neither a device nor a listed delegate (another registry key of the member, or a delegate
+// already removed) is refused, and the lineage stays as it was.
+shared!(a_re_delegation_replaces_only_a_current_delegate, {
+    let mut w = Wallet::new().await;
+    let first = cli(None);
+    w.delegate(&first.offer(), &[member("board")]).await;
+    let before = w.keys.lineage().await.unwrap();
+    let unlisted = cli(Some(cli(None).offer().device)).offer();
+    assert_eq!(
+        w.keys
+            .delegate_remote_device(&unlisted, &[member("board")], CEREMONY)
+            .await
+            .err(),
+        Some(Error::Unauthorized)
+    );
+    assert!(w.keys.lineage().await.unwrap() == before);
+    let receipt = w
+        .keys
+        .remove_delegate(first.offer().device, CEREMONY)
+        .await
+        .unwrap();
+    w.current.publish(&receipt);
+    w.keys.acknowledge(receipt.operation).await.unwrap();
+    let removed = w.keys.lineage().await.unwrap();
+    let again = cli(Some(first.offer().device)).offer();
+    assert_eq!(
+        w.keys
+            .delegate_remote_device(&again, &[member("board")], CEREMONY)
+            .await
+            .err(),
+        Some(Error::Unauthorized)
+    );
+    assert!(w.keys.lineage().await.unwrap() == removed);
+});
+
+// Review a11 N1: one request serves ONE community. It signs no possession for another
+// community and opens no delegation of another community, so one `K_d` never serves (and
+// links) two memberships.
+shared!(a_request_serves_only_its_own_community, {
+    let request = cli(None);
+    let device = *request.offer().device.value();
+    let elsewhere =
+        crate::PairingPossession::new("elsewhere", crate::PairingStep::Add, "challenge", &device)
+            .unwrap();
+    assert_eq!(
+        request.sign_possession(&elsewhere).err(),
+        Some(Error::Unauthorized)
+    );
+    let mut other = Wallet::in_community("elsewhere").await;
+    let (_, sealed) = other.delegate(&request.offer(), &[member("board")]).await;
+    assert_eq!(request.open(&sealed).err(), Some(Error::Unauthorized));
+});
