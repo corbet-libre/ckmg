@@ -1352,6 +1352,25 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
         Ok(self.loaded()?.metadata.lineage.clone())
     }
 
+    /// Whether this lineage retains `root` as its root of the earlier `epoch`, under fresh
+    /// authority. The history only ever grows through a verified rotation (`apply_rotation`) and
+    /// holds exactly the predecessor roots, so a caller that pinned an older lineage can use this
+    /// as the continuity check from its pin to the current lineage. Current and unknown epochs
+    /// answer `false`; nothing secret leaves (the root is compared as a public key).
+    pub async fn retains_historical_root(
+        &mut self,
+        epoch: u64,
+        root: &PublicKey,
+    ) -> Result<bool, Error> {
+        self.authorize(Action::Use, None, None, &[]).await?;
+        Ok(self
+            .loaded()?
+            .material
+            .history
+            .iter()
+            .any(|(retained, secret)| *retained == epoch && vld0::public_key(secret) == *root))
+    }
+
     /// Read only the current lineage device key under fresh authority. This does
     /// not lend a signer or consume a signing intent.
     pub async fn device_public_key(&mut self) -> Result<PublicKey, Error> {

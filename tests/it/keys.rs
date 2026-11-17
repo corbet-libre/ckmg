@@ -2339,3 +2339,35 @@ fn rotated_restore_accepts_a_newer_authenticated_anchor() {
         assert_eq!(survivor.lineage().await.unwrap(), anchor);
     });
 }
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn a_rotation_retains_exactly_the_predecessor_root_at_its_epoch() {
+    block_on(async {
+        let store = Memory::default();
+        let time = Time::default();
+        let guard = Guard::default();
+        let mut a = machine(&store, &time, &guard, 121);
+        let mut b = machine(&store, &time, &guard, 122);
+        create(&mut a, &guard, &prf(1), &binding("a")).await;
+        let first = a.lineage().await.unwrap();
+        // No rotation yet: nothing is retained, not even the current root.
+        assert!(!a.retains_historical_root(1, &first.root).await.unwrap());
+        let grant = pair(&mut a, &mut b, &guard, &prf(2)).await;
+        prepare(&mut a, grant.request.device).await;
+        let receipt = a.commit().await.unwrap().unwrap();
+        guard.publish(&receipt);
+        a.acknowledge(receipt.operation).await.unwrap();
+        let second = a.lineage().await.unwrap();
+        assert_eq!(second.epoch, 2);
+        assert_ne!(second.root, first.root);
+        assert!(a.retains_historical_root(1, &first.root).await.unwrap());
+        // The current root and an unknown epoch are not history.
+        assert!(!a.retains_historical_root(2, &second.root).await.unwrap());
+        assert!(!a.retains_historical_root(1, &second.root).await.unwrap());
+        assert!(!a.retains_historical_root(3, &first.root).await.unwrap());
+        // A locked custody has no authority and answers an error, never a guess.
+        a.lock();
+        assert!(a.retains_historical_root(1, &first.root).await.is_err());
+    });
+}
