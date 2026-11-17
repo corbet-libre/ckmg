@@ -439,6 +439,12 @@ fn remaining_device_adopts_exact_successor_and_rejects_tampering() {
             .unwrap();
         b.acknowledge(r.operation).await.unwrap();
         assert_eq!(a.lineage().await.unwrap(), b.lineage().await.unwrap());
+        // The surviving device's history (the `expected_history` path) holds the predecessor root.
+        assert!(
+            b.retains_historical_root(old.epoch, &old.root)
+                .await
+                .unwrap()
+        );
         let ka = a.key(purpose(Scope::Member, "records")).await.unwrap();
         let kb = b.key(purpose(Scope::Member, "records")).await.unwrap();
         assert_eq!(ka.certificate().key, kb.certificate().key);

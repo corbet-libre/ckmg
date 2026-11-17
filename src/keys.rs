@@ -1353,10 +1353,12 @@ impl<S: SecureStore, C: Clock, R: Entropy, A: Authority> Keys<S, C, R, A> {
     }
 
     /// Whether this lineage retains `root` as its root of the earlier `epoch`, under fresh
-    /// authority. The history only ever grows through a verified rotation (`apply_rotation`) and
-    /// holds exactly the predecessor roots, so a caller that pinned an older lineage can use this
-    /// as the continuity check from its pin to the current lineage. Current and unknown epochs
-    /// answer `false`; nothing secret leaves (the root is compared as a public key).
+    /// authority. The history grows only where a lineage advances: `prepare_rotation` on the
+    /// rotating device, `apply_rotation` (verified against the loaded predecessor) on a surviving
+    /// device, and what authenticated pairing grants and checkpoint restores carry. A caller that
+    /// pinned an older lineage uses this as its continuity check to the current one. The current
+    /// and unknown epochs answer `false`; nothing secret leaves (the root is compared as a
+    /// public key).
     pub async fn retains_historical_root(
         &mut self,
         epoch: u64,
